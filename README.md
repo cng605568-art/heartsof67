@@ -4,25 +4,35 @@ An Android geopolitical AI battle simulator inspired by *Ages of Conflict*: soli
 fight over a 640×360 pixel world, form named alliances, revolt, collapse when their capital falls and get
 liberated again. Gold `>>>` chevrons march along every advancing front.
 
-**Phase 1 (this version):** real-world map, land wars with terrain, named alliances, war-exhaustion peace,
+**Phase 1:** real-world map, land wars with terrain, named alliances, war-exhaustion peace,
 revolts / civil wars / liberation, capital collapse, World History, ranking, God Mode (paint, spawn, war,
 peace, revolt, edit strength/aggression/colour/name), 4 map modes, pinch-zoom / pan / tap-to-inspect.
 
-**Phase 2 (this version adds):** naval warfare. Coastal nations build Ports (Gold) and Destroyers, Battleships
+**Phase 2:** naval warfare. Coastal nations build Ports (Gold) and Destroyers, Battleships
 and Troop Transports (Gold + Oil from real oil fields). Fleets follow water-only A* routes (with Suez, Panama,
 Gibraltar, the Bosporus, the Danish straits and Malacca carved open, and wrap across the Pacific), fight
 battles named after the sea they happen in, blockade enemy ports (cutting income and coastal defence) and land
 troops on enemy beaches, creating fortified beachheads that push inland. Island nations go to war overseas.
 New Naval map mode (sea control) and a God-Mode **Force naval invasion** tool.
 
-**Phase 3 (this version adds):** sky warfare. Airbases (Gold) host Fighters, Bombers and Paratrooper
+**Phase 3:** sky warfare. Airbases (Gold) host Fighters, Bombers and Paratrooper
 Transports (Gold + Oil). Fighters project air-superiority zones and intercept raids; capitals fire anti-air.
 Close air support weakens defenders on stalled fronts; strategic raids hit ports, airbases, oil fields and
 capitals (draining Gold, Oil and Stability, leaving smoking craters). Paratroopers drop behind the lines or
 near capitals and must link up with the main front before their supplies run out, or surrender.
 New Air map mode and God-Mode **Order bombing raid** and **Drop paratroopers** tools.
 
-**Next:** `diplomacy.js` (puppet states, peace treaties) plugs into the hooks documented at the top of `www/main.js`.
+**Phase 4 (this version adds):** puppet states, peace treaties, tech eras and nuclear weapons.
+Beaten nations can become Puppets instead of being annexed: they keep their land and colour, pay 35% of their
+income to the overlord, follow it into every war and may rise up for independence. Long bloody stalemates end in
+a named treaty that freezes the front line, so 30 to 50+ nations stay alive. Nations that grow too big trigger
+an anti-blob Coalition of their worried neighbours. Research moves every nation through four eras
+(Industrial, Modern, Atomic, Future), upgrading combat strength, ships and planes. Atomic-era powers build
+warheads and, when desperate, launch ICBMs: ballistic arc, flash, shockwave, mushroom cloud, camera shake and
+long-lasting fallout. God Mode is complete: Territory brush, Spawn / Delete country, edit Gold, Oil, Manpower
+and Tech era, Force war / alliance / puppet / revolt, naval invasion, bombing raid, paratroopers and
+**Launch nuke**, an Oil & resources map mode, and Scenario buttons for **New world** and **Replay this world**
+(same seed).
 
 ## Get the APK
 
@@ -49,7 +59,8 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/combat_land.js` | Pixel frontline combat |
 | `www/combat_naval.js` | Ports, fleets, sea pathfinding, battles, blockades, amphibious invasions |
 | `www/combat_air.js` | Airbases, fighters, AA, close air support, strategic bombing, paratrooper pockets |
-| `www/animations.js` | Chevrons, effects, ships, planes, contrails, routes, craters, parachutes |
+| `www/diplomacy.js` | Puppet states, coalitions, independence wars, tech eras, warheads, ICBM strikes, fallout |
+| `www/animations.js` | Chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
 | `www/world-110m.json` | Offline world map |
 

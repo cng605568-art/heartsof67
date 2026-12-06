@@ -130,8 +130,9 @@ export class LandCombat {
     const ter = TERRAIN[terrain[t]];
     // atkMod / defMod are per-cell multipliers written by other systems, e.g. amphibious
     // beachheads (bonus for the invader) and naval blockades (weaker coastal defence).
-    const da = (na.manpower / (na.front + (na.garrison || 0) + 10)) * atkMod[c];
-    const db = nb.manpower / (nb.front + (nb.garrison || 0) + 10);
+    // Tech eras: every era ahead is worth +20% combat effectiveness.
+    const da = (na.manpower / (na.front + (na.garrison || 0) + 10)) * atkMod[c] * (1 + 0.2 * (na.era || 0));
+    const db = (nb.manpower / (nb.front + (nb.garrison || 0) + 10)) * (1 + 0.2 * (nb.era || 0));
     let defMul = ter.def * defMod[t];
     if (origin[t] === b) defMul *= 1.35;
     if (nb.capital >= 0) {

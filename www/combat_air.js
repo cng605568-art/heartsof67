@@ -55,6 +55,13 @@ function wrapDist(ax, ay, bx, by) {
   if (dx > W / 2) dx = W - dx;
   return Math.hypot(dx, ay - by);
 }
+// Tech eras: Industrial biplanes -> Modern / Atomic jets -> Future stealth aircraft.
+function planeKind(era, base) {
+  if (era <= 0) return 'biplane';
+  if (era >= 3 && base === 'fighter') return 'stealth';
+  if (era >= 3 && base === 'bomber') return 'stealthbomber';
+  return base;
+}
 function bez(f, t) {
   const u = 1 - t;
   return [u * u * f.from[0] + 2 * u * t * f.ctrl[0] + t * t * f.to[0], u * u * f.from[1] + 2 * u * t * f.ctrl[1] + t * t * f.to[1]];
@@ -557,8 +564,9 @@ class AirSystem {
     const avail = Math.floor(def.air.f / nb);
     const n = Math.min(avail, 2 + Math.floor(avail / 2));
     if (n <= 0) return;
-    const lostI = Math.min(n, this.roll(fl.f, 0.35));
-    const lostE = Math.min(fl.f, this.roll(n, 0.3));
+    const gap = (g.nations[fl.owner].era || 0) - (def.era || 0);
+    const lostI = Math.min(n, this.roll(fl.f, Math.max(0.1, Math.min(0.7, 0.35 * (1 + 0.15 * gap)))));
+    const lostE = Math.min(fl.f, this.roll(n, Math.max(0.1, Math.min(0.7, 0.3 * (1 - 0.15 * gap)))));
     const strikes = this.roll(n - lostI, fl.f > lostE ? 0.22 : 0.4);
     let lostB = 0, lostP = 0;
     const p0 = fl.p;
@@ -583,7 +591,7 @@ class AirSystem {
     const g = this.game;
     const o = g.nations[ownerId];
     const level = 1 + (o.capital === cell ? 0.6 : 0) + (o.stability > 60 ? 0.2 : 0);
-    const p = 0.05 * level;
+    const p = 0.05 * level * Math.max(0.4, 1 - 0.15 * (g.nations[fl.owner].era || 0));
     const lf = this.roll(fl.f, p), lb = this.roll(fl.b, p), lp = this.roll(fl.p, p);
     const p0 = fl.p;
     fl.f -= lf; fl.b -= lb; fl.p -= lp;
@@ -1097,7 +1105,7 @@ class AirSystem {
           ctx.stroke();
           ctx.globalAlpha = 1;
           const heading = Math.atan2(Math.cos(a) * R * 0.75 * dir, -Math.sin(a) * R * dir);
-          drawPlane(ctx, 'fighter', px, py, heading, 10, n.color);
+          drawPlane(ctx, planeKind(n.era || 0, 'fighter'), px, py, heading, 10, n.color);
         }
       }
     }
@@ -1138,7 +1146,8 @@ class AirSystem {
         for (let k = 1; k < tp.length; k++) if (Math.abs(tp[k][0] - tp[k - 1][0]) > v.vw / 2) ok = false;
         if (ok) { tp.push([x, y]); drawContrail(ctx, tp); }
       }
-      const main = fl.kind === 'para' ? 'transport' : fl.b > 0 ? 'bomber' : 'fighter';
+      const era = g.nations[fl.owner].era || 0;
+      const main = planeKind(era, fl.kind === 'para' ? 'transport' : fl.b > 0 ? 'bomber' : 'fighter');
       const size = s >= 4 ? 16 : 13;
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const heavy = fl.kind === 'para' ? fl.p : fl.b;
@@ -1146,12 +1155,12 @@ class AirSystem {
       for (let k = shown - 1; k >= 0; k--) {
         const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
         const bx = -Math.abs(side) * size * 0.7, by = side * size * 0.9;
-        drawPlane(ctx, heavy > 0 ? main : 'fighter', x + bx * ca - by * sa, y + bx * sa + by * ca, ang, size, col);
+        drawPlane(ctx, heavy > 0 ? main : planeKind(era, 'fighter'), x + bx * ca - by * sa, y + bx * sa + by * ca, ang, size, col);
       }
       if (s >= 2.5 && fl.f > 0) {
         for (const side of [-1, 1]) {
           const bx = size * 0.9, by = side * size * 1.5;
-          drawPlane(ctx, 'fighter', x + bx * ca - by * sa, y + bx * sa + by * ca, ang, size * 0.62, col);
+          drawPlane(ctx, planeKind(era, 'fighter'), x + bx * ca - by * sa, y + bx * sa + by * ca, ang, size * 0.62, col);
         }
       }
     }
@@ -1164,7 +1173,8 @@ class AirSystem {
           const a = time / 260 + k * (Math.PI / 2) + d.seed;
           const R = 11 + (k % 2) * 5;
           const px = x + Math.cos(a) * R, py = y + Math.sin(a) * R;
-          drawPlane(ctx, 'fighter', px, py, a + Math.PI / 2, 9, g.nations[k % 2 ? d.b : d.a].color);
+          const dn = g.nations[k % 2 ? d.b : d.a];
+          drawPlane(ctx, planeKind(dn.era || 0, 'fighter'), px, py, a + Math.PI / 2, 9, dn.color);
         }
       }
     }
@@ -1176,18 +1186,18 @@ let system = null;
 export default {
   id: 'air',
   z: 65,
-  mapModes: [{ id: 'air', label: 'Air', icon: 'plane' }],
+  mapModes: [{ id: 'air', label: 'Air superiority', icon: 'plane' }],
   init(game) {
     system = new AirSystem(game);
     game.air = system;
     game.map.addLayer(28, (ctx, view) => system.renderUnder(ctx, view));
     game.ui.registerTool({
-      id: 'bomb', label: 'Order bombing raid', icon: 'bomb', needsSelection: true,
+      id: 'bomb', label: 'Order bombing raid', icon: 'bomb', needsSelection: true, group: 'military',
       hint: (n) => `${n ? n.name : '—'} bombs… tap a front, capital, port, airbase or oil field`,
       onTap: (cell, info) => system.godBomb(cell, info),
     });
     game.ui.registerTool({
-      id: 'para', label: 'Drop paratroopers', icon: 'parachute', needsSelection: true,
+      id: 'para', label: 'Drop paratroopers', icon: 'parachute', needsSelection: true, group: 'military',
       hint: (n) => `${n ? n.name : '—'} drops paratroopers… tap enemy land`,
       onTap: (cell, info) => system.godPara(cell, info),
     });

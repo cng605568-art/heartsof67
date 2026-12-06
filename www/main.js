@@ -19,7 +19,8 @@
 // game.on(event, fn) for 'war' | 'peace' | 'alliance' | 'capitalCaptured' | 'nationDied' | 'log',
 // game.addHook(name, fn) for 'beforeWar' (return false to veto), 'capitulation',
 // 'peaceDeal', 'capitalCaptured' (return true when handled, e.g. to create a puppet), 'think'.
-// Puppets: set nation.overlord = overlordId and call game.requestRepaint().
+// Puppets: game.diplomacy.makePuppet(overlord, puppet) / release(puppet); nation.overlord holds the id.
+// Tech: nation.era 0..3 (Industrial, Modern, Atomic, Future), nation.research, nation.nukes.
 // game.coastal (Uint8Array) marks land cells touching water, for ports and beachheads.
 // game.defMod / game.atkMod (Float32Array per cell, default 1) scale land-combat defence of a
 // cell and attack launched from a cell. Systems never write them directly: each one takes its
@@ -38,7 +39,7 @@ import { UI, addIcon } from './ui.js';
 const EXTENSION_MODULES = [
   './combat_naval.js',
   './combat_air.js',
-  // './diplomacy.js',
+  './diplomacy.js',
 ];
 
 function mulberry32(seed) {
@@ -170,10 +171,22 @@ function showError(err) {
   console.error(err);
 }
 
+// The world seed lives in the URL (#seed=123) so "Replay this world" can restart the same start.
+function seedFromUrl() {
+  const m = /seed=(\d+)/.exec(window.location.hash || '');
+  return m ? Number(m[1]) >>> 0 : null;
+}
+
 async function boot() {
   const world = await loadWorld('./world-110m.json');
-  const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+  const seed = seedFromUrl() ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
+  window.history.replaceState(null, '', `#seed=${seed}`);
   const game = createGame(world, seed);
+  game.restart = (s) => {
+    const next = s ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
+    window.location.hash = `seed=${next}`;
+    window.location.reload();
+  };
   window.hoc = game;
 
   const canvas = document.getElementById('map');
@@ -234,7 +247,7 @@ async function boot() {
       game.labelsDirty = 0;
       lastLabels = now;
     }
-    if (game.map.mode === 'power' && now - lastPowerPaint > 1000) { game.map.needsRepaint = true; lastPowerPaint = now; }
+    if ((game.map.mode === 'power' || game.map.mode === 'resources') && now - lastPowerPaint > 1500) { game.map.needsRepaint = true; lastPowerPaint = now; }
     game.map.updateCamera(dt);
     game.map.render(now);
     game.ui.update(dt, now, performance.now() - t0);

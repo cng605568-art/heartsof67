@@ -493,6 +493,9 @@ function buildTerrain(owner) {
 // ---------------------------------------------------------------------------
 const MODE_NEUTRAL = [104, 112, 122];
 const POWER_RAMP = [[242, 232, 190], [228, 176, 92], [196, 98, 58], [128, 40, 52], [70, 22, 44]];
+// Oil & Resources mode: countries shaded by Gold income, oil fields drawn as dark crude.
+const WEALTH_RAMP = [[64, 72, 70], [104, 120, 92], [158, 160, 104], [210, 188, 116], [232, 206, 132]];
+const OIL_RGBA = packRGB(34, 26, 18);
 
 function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 function ramp(stops, t) {
@@ -525,6 +528,8 @@ export class MapRenderer {
     this.dprCap = 3;
     this.mode = 'political';
     this.selected = -1;
+    this.shakeAmp = 0; this.shakeStart = 0; this.shakeDur = 0; this.shakeX = 0; this.shakeY = 0;
+    this.flashA = 0; this.lastFrame = 0;
     this.cellColor = new Uint32Array(256 * 10);
     this.needsRepaint = true;
 
@@ -577,8 +582,15 @@ export class MapRenderer {
   }
   worldToScreen(wx, wy) {
     const c = this.cam;
-    return [(wx - c.x) * c.scale + this.vw / 2, (wy - c.y) * c.scale + this.vh / 2];
+    return [(wx - c.x) * c.scale + this.vw / 2 + this.shakeX, (wy - c.y) * c.scale + this.vh / 2 + this.shakeY];
   }
+  // Subtle camera shake (nuclear impacts) and a full-screen flash that fades out.
+  shake(amp, ms) {
+    this.shakeAmp = Math.max(amp, this.shakeAmp * 0.5);
+    this.shakeStart = performance.now();
+    this.shakeDur = ms;
+  }
+  flashScreen(alpha) { this.flashA = Math.max(this.flashA, alpha); }
   screenToCell(sx, sy) {
     const [wx, wy] = this.screenToWorld(sx, sy);
     const x = Math.floor(wx), y = Math.floor(wy);
@@ -626,7 +638,7 @@ export class MapRenderer {
     const g = this.game;
     let c = n.color;
     if (this.mode === 'political') {
-      if (n.overlord >= 0 && g.nations[n.overlord]) c = mix(c, g.nations[n.overlord].color, 0.42);
+      // Puppets keep their own solid colour; the overlord shows in the inspector.
     } else if (this.mode === 'alliance') {
       const lead = n.overlord >= 0 && g.nations[n.overlord] ? g.nations[n.overlord] : n;
       c = lead.alliance ? mix(lead.alliance.color, n.color, 0.14) : mix(MODE_NEUTRAL, n.color, 0.16);
@@ -634,6 +646,8 @@ export class MapRenderer {
       c = ramp(POWER_RAMP, Math.log10(n.manpower + 10) / 6.3);
     } else if (this.mode === 'naval' || this.mode === 'air') {
       c = mix(c, [58, 66, 78], 0.58);
+    } else if (this.mode === 'resources') {
+      c = mix(ramp(WEALTH_RAMP, Math.log10((n.goldIncome || 0) + 1) / 2.7), n.color, 0.12);
     }
     if (n.id === this.selected) c = mix(c, [255, 255, 255], 0.2);
     return c;
@@ -665,9 +679,10 @@ export class MapRenderer {
     for (let id = 0; id < g.nations.length; id++) this.refreshNationColor(id);
     const { owner, terrain } = g;
     const buf = this.buf, cc = this.cellColor;
+    const oil = this.mode === 'resources' ? g.oil : null;
     for (let i = 0; i < GRID_N; i++) {
       const o = owner[i];
-      buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : cc[o * 10 + terrain[i]];
+      buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : oil && oil[i] ? OIL_RGBA : cc[o * 10 + terrain[i]];
     }
     this.dx0 = 0; this.dy0 = 0; this.dx1 = GRID_W - 1; this.dy1 = GRID_H - 1;
     this.needsRepaint = false;
@@ -675,7 +690,7 @@ export class MapRenderer {
   onCellChanged(i, oldOwner, newOwner) {
     const o = this.game.owner[i];
     if (o < NATION_LIMIT && (o + 1) * 10 > this.cellColor.length) this.refreshNationColor(o);
-    this.buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : this.cellColor[o * 10 + this.game.terrain[i]];
+    this.buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : this.mode === 'resources' && this.game.oil[i] ? OIL_RGBA : this.cellColor[o * 10 + this.game.terrain[i]];
     const x = i % GRID_W, y = (i / GRID_W) | 0;
     if (x < this.dx0) this.dx0 = x; if (x > this.dx1) this.dx1 = x;
     if (y < this.dy0) this.dy0 = y; if (y > this.dy1) this.dy1 = y;
@@ -971,7 +986,7 @@ export class MapRenderer {
   // --- frame --------------------------------------------------------------------
   applyWorldTransform(ctx) {
     const c = this.cam, d = this.dpr, s = c.scale * d;
-    ctx.setTransform(s, 0, 0, s, (this.vw / 2 - c.x * c.scale) * d, (this.vh / 2 - c.y * c.scale) * d);
+    ctx.setTransform(s, 0, 0, s, (this.vw / 2 - c.x * c.scale + this.shakeX) * d, (this.vh / 2 - c.y * c.scale + this.shakeY) * d);
   }
 
   view(time) {
@@ -987,6 +1002,13 @@ export class MapRenderer {
 
   render(time) {
     const ctx = this.ctx;
+    const frameDt = this.lastFrame ? Math.min(100, time - this.lastFrame) : 16;
+    this.lastFrame = time;
+    if (time < this.shakeStart + this.shakeDur) {
+      const k = 1 - (time - this.shakeStart) / this.shakeDur;
+      this.shakeX = (Math.random() * 2 - 1) * this.shakeAmp * k * k;
+      this.shakeY = (Math.random() * 2 - 1) * this.shakeAmp * k * k;
+    } else { this.shakeX = 0; this.shakeY = 0; this.shakeAmp = 0; }
     if (this.needsRepaint) { this.repaintAll(); this.markAllTilesDirty(); }
     if (this.dx1 >= this.dx0) {
       this.pctx.putImageData(this.img, 0, 0, this.dx0, this.dy0, this.dx1 - this.dx0 + 1, this.dy1 - this.dy0 + 1);
@@ -1055,6 +1077,11 @@ export class MapRenderer {
     for (const layer of this.layers) if (layer.z >= 50) layer.render(ctx, v);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
+    if (this.flashA > 0.01) {
+      ctx.fillStyle = `rgba(255, 250, 236, ${Math.min(0.92, this.flashA).toFixed(3)})`;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      this.flashA *= Math.exp(-frameDt / 170);
+    } else this.flashA = 0;
   }
 
   addLayer(z, render) {

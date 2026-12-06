@@ -92,7 +92,7 @@
     .sep { width: 1px; height: 26px; background: var(--glass-line); }
     #modepop { position: fixed; bottom: calc(var(--sab) + var(--edge) + 60px); left: 50%; transform: translateX(-50%); display: grid; grid-auto-flow: column;
       gap: 4px; padding: 5px; border-radius: 18px; }
-    .mode { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 74px; padding: 9px 4px 8px; border-radius: 13px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+    .mode { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; padding: 9px 4px 8px; border-radius: 13px; font-size: 11px; font-weight: 600; color: var(--muted); line-height: 1.15; text-align: center; }
     .mode.on { background: var(--gold-soft); color: #f0d58c; }
     .mode:active { background: rgba(255, 255, 255, 0.07); }
 
@@ -106,14 +106,18 @@
     .tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 13px; font-size: 12px; font-weight: 600; color: var(--muted); }
     .tabs button.on { background: var(--gold-soft); color: #f0d58c; }
     #drawer section { flex: 1; overflow-y: auto; padding: 4px 10px 12px; touch-action: pan-y; overscroll-behavior: contain; }
-    #tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 70px; border-radius: 14px;
+    #tool-grid { display: block; }
+    .tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .tool-h:first-child { margin-top: 2px; }
+    .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 70px; border-radius: 14px; line-height: 1.15;
       background: rgba(255, 255, 255, 0.045); font-size: 11.5px; font-weight: 600; color: #cfd7df; text-align: center; padding: 0 4px; }
     .tool.on { background: var(--gold-soft); color: #f0d58c; box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.4); }
     .tool:active { background: rgba(255, 255, 255, 0.09); }
     .sub-h { margin: 14px 2px 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
     .row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
     .row-btns .btn { background: rgba(255, 255, 255, 0.05); height: 36px; font-size: 12px; }
+    .row-btns .btn.armed, .btn.danger[data-armed="1"] { background: rgba(224, 106, 90, 0.22); color: #f3b3a8; }
+    .btn.danger { color: #eaa093; }
     #perf { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin: 4px 2px; }
     .legend { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin: 0 2px; }
     .legend b { color: var(--text); font-weight: 600; }
@@ -145,6 +149,19 @@
     input[type=range] { width: 100%; accent-color: var(--gold); height: 28px; }
     input[type=color] { width: 100%; height: 30px; border: 0; background: none; padding: 0; }
     #ed-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+    .num-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+    .num-row label { display: flex; flex-direction: column; gap: 4px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .num-row input { height: 36px; border-radius: 10px; border: 1px solid var(--glass-line); background: rgba(255, 255, 255, 0.05); color: var(--text);
+      font: 600 14px system-ui, sans-serif; padding: 0 10px; font-variant-numeric: tabular-nums; width: 100%; user-select: text; -webkit-user-select: text; }
+    .era-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; background: rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 3px; margin: 4px 0 10px; }
+    .era-seg button { height: 34px; border-radius: 9px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+    .era-seg button.on { background: var(--gold-soft); color: #f0d58c; }
+    .ed-h { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 12px 2px 4px; }
+    .war-row { display: grid; grid-template-columns: 1fr 90px 38px; align-items: center; gap: 8px; font-size: 12px; padding: 4px 2px; }
+    .war-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .war-row i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #e3b04b var(--ex), rgba(255,255,255,0.08) var(--ex)); }
+    .war-row b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .war-row.muted { color: var(--muted); display: block; }
     #ed-stats div { background: rgba(255, 255, 255, 0.04); border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; }
     #ed-stats span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
     #ed-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -239,10 +256,11 @@
       <section id="tab-god">
         <div id="tool-grid"></div>
         <div class="sub-h">How it works</div>
-        <p class="legend">Pick <b>Inspect</b> and tap a country to select it. <b>Paint</b>, <b>Declare war</b> and <b>Make peace</b> act for the selected country. Gold <b>&gt;&gt;&gt;</b> chevrons mark advancing fronts; mountains slow them, plains allow blitzes.</p>
-        <div class="sub-h">World</div>
+        <p class="legend">Pick <b>Inspect</b> and tap a country to select it. Tools that act for a country use the selected one; tap the target afterwards. Gold <b>&gt;&gt;&gt;</b> chevrons mark advancing fronts. Edit Gold, Oil, Manpower and Tech era from the pencil in the top bar.</p>
+        <div class="sub-h">Scenario</div>
         <div class="row-btns">
-          <button class="btn" id="btn-newworld" data-icon="refill" data-size="16">New world</button>
+          <button class="btn" id="btn-newworld" data-icon="refill" data-size="16"><span>New world</span></button>
+          <button class="btn" id="btn-replay" data-icon="replay" data-size="16"><span>Replay this world</span></button>
         </div>
         <div class="sub-h">Performance</div>
         <div id="perf">measuring…</div>
@@ -261,11 +279,24 @@
         <div class="field"><label for="ed-strength">Strength</label><input id="ed-strength" type="range" min="0.25" max="5" step="0.05"><output id="ed-strength-val"></output></div>
         <div class="field"><label for="ed-aggr">Aggression</label><input id="ed-aggr" type="range" min="0" max="1" step="0.01"><output id="ed-aggr-val"></output></div>
         <div class="field"><label for="ed-color">Map colour</label><input id="ed-color" type="color"><output></output></div>
+        <div class="num-row">
+          <label>Gold<input id="ed-gold" type="number" inputmode="numeric" min="0" step="100"></label>
+          <label>Oil<input id="ed-oil" type="number" inputmode="numeric" min="0" step="50"></label>
+          <label>Manpower<input id="ed-manpower" type="number" inputmode="numeric" min="0" step="1000"></label>
+        </div>
+        <div class="ed-h">Tech era</div>
+        <div class="era-seg" id="ed-era">
+          <button data-era="0">Industrial</button><button data-era="1">Modern</button><button data-era="2">Atomic</button><button data-era="3">Future</button>
+        </div>
+        <div class="ed-h">War exhaustion</div>
+        <div id="ed-wars"></div>
         <div id="ed-stats"></div>
         <div class="row-btns">
           <button class="btn" id="ed-refill" data-icon="refill" data-size="16">Refill army</button>
           <button class="btn" id="ed-revolt" data-icon="flame" data-size="16">Start revolt</button>
           <button class="btn" id="ed-peace" data-icon="shield" data-size="16">Peace with all</button>
+          <button class="btn" id="ed-release" data-icon="release" data-size="16">Grant independence</button>
+          <button class="btn danger" id="ed-delete" data-icon="trash" data-size="16"><span>Delete country</span></button>
         </div>
       </div>
     </div>

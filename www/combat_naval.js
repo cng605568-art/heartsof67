@@ -89,6 +89,13 @@ function wrapDist(ax, ay, bx, by) {
   return Math.hypot(dx, ay - by);
 }
 function shipPower(f) { return f.d + 4 * f.b; }
+// Tech eras: Industrial ironclads -> Modern destroyers -> Atomic battle groups -> Future carriers.
+function eraMul(n) { return 1 + 0.25 * ((n && n.era) || 0); }
+function warshipKind(era, heavy) {
+  if (era <= 0) return 'ironclad';
+  if (heavy && era >= 3) return 'carrier';
+  return heavy ? 'battleship' : 'destroyer';
+}
 
 // ---------------------------------------------------------------------------
 // Staggered A* over water (8-neighbour, no corner cutting, wraps east-west)
@@ -976,7 +983,7 @@ class NavalSystem {
 
   engage(A, B, days) {
     const g = this.game;
-    const pa = shipPower(A), pb = shipPower(B);
+    const pa = shipPower(A) * eraMul(g.nations[A.owner]), pb = shipPower(B) * eraMul(g.nations[B.owner]);
     if (pa + pb <= 0) return;
     A.engagedUntil = B.engagedUntil = g.day + 0.6;
     const key = `f${Math.min(A.id, B.id)}_${Math.max(A.id, B.id)}`;
@@ -996,14 +1003,14 @@ class NavalSystem {
     const def = g.nations[p.owner];
     if (!def.alive) return;
     const nPorts = Math.max(1, this.portsOf(def.id).length);
-    const dockPow = 1.5 + (def.navy.d + 4 * def.navy.b) / nPorts;
+    const dockPow = (1.5 + (def.navy.d + 4 * def.navy.b) / nPorts) * eraMul(def);
     const key = `p${p.id}_${f.id}`;
     const bt = this.battleRecord(key, f, { owner: def.id, x: f.x, y: f.y });
     const [px, py] = cellXY(p.water);
     bt.x = px; bt.y = py;
     const lf = this.damage(f, dockPow * 0.3 * days * (0.7 + g.rng() * 0.6));
     let ld = 0;
-    def.dockDmg = (def.dockDmg || 0) + shipPower(f) * 0.25 * days * (0.7 + g.rng() * 0.6);
+    def.dockDmg = (def.dockDmg || 0) + shipPower(f) * eraMul(g.nations[f.owner]) * 0.25 * days * (0.7 + g.rng() * 0.6);
     while (def.dockDmg >= 1 && def.navy.d + def.navy.b + def.navy.t > 0) {
       const k = def.navy.d > 0 ? 'd' : def.navy.b > 0 ? 'b' : 't';
       if (def.dockDmg < HP[k]) break;
@@ -1301,20 +1308,22 @@ class NavalSystem {
         for (let k = 1; k < pts.length; k++) if (Math.abs(pts[k][0] - pts[k - 1][0]) > v.vw / 2) ok = false;
         if (ok) { pts.push([x, y]); drawWake(ctx, pts); }
       }
+      const era = g.nations[f.owner].era || 0;
       if (detailed) {
         const kinds = [];
-        for (let k = 0; k < Math.min(f.b, 3); k++) kinds.push('battleship');
-        for (let k = 0; k < Math.min(f.d, 4); k++) kinds.push('destroyer');
+        for (let k = 0; k < Math.min(f.b, 3); k++) kinds.push(warshipKind(era, true));
+        for (let k = 0; k < Math.min(f.d, 4); k++) kinds.push(warshipKind(era, false));
         for (let k = 0; k < Math.min(f.t, 4); k++) kinds.push('transport');
         const size = Math.min(20, Math.max(11, s * 1.3));
         const ca = Math.cos(f.angle), sa = Math.sin(f.angle);
         for (let k = kinds.length - 1; k >= 0; k--) {
           const row = Math.ceil(k / 2), side = k === 0 ? 0 : (k % 2 ? 1 : -1);
           const bx = -row * size * 0.9, by = side * row * size * 0.55;
-          drawShip(ctx, kinds[k], x + bx * ca - by * sa, y + bx * sa + by * ca, f.angle, kinds[k] === 'battleship' ? size * 1.15 : size, col);
+          const big = kinds[k] === 'battleship' || kinds[k] === 'carrier';
+          drawShip(ctx, kinds[k], x + bx * ca - by * sa, y + bx * sa + by * ca, f.angle, big ? size * 1.2 : size, col);
         }
       } else {
-        const kind = invasion ? 'transport' : f.b > 0 ? 'battleship' : 'destroyer';
+        const kind = invasion ? 'transport' : warshipKind(era, f.b > 0);
         drawShip(ctx, kind, x, y, f.angle, showFleets ? 15 : 12, col);
       }
       if (showFleets) {
@@ -1349,13 +1358,13 @@ let system = null;
 export default {
   id: 'naval',
   z: 55,
-  mapModes: [{ id: 'naval', label: 'Naval', icon: 'anchor' }],
+  mapModes: [{ id: 'naval', label: 'Naval control', icon: 'anchor' }],
   init(game) {
     system = new NavalSystem(game);
     game.naval = system;
     game.map.addWaterLayer((ctx) => system.renderWater(ctx));
     game.ui.registerTool({
-      id: 'invade', label: 'Force naval invasion', icon: 'anchor', needsSelection: true,
+      id: 'invade', label: 'Force naval invasion', icon: 'anchor', needsSelection: true, group: 'military',
       hint: (n) => `${n ? n.name : '—'} invades by sea… tap an enemy coast`,
       onTap: (cell, info) => system.godInvasion(cell, info),
     });

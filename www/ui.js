@@ -1,10 +1,14 @@
 // ui.js
 // Touch input (one-finger pan with inertia, two-finger pinch zoom, tap to inspect), the
-// frosted-glass HUD (country inspector pill, bottom bar, map modes, God-Mode / History /
-// Ranking drawer, country editor) and the tool registry that Phase 2 modules extend.
+// frosted-glass HUD (country inspector pill, bottom bar, map mode switcher, God-Mode / History /
+// Ranking drawer, country editor, scenario reset) and the grouped God-Mode tool registry that
+// the naval, air and diplomacy modules extend.
 
 import { GRID_W, NATION_LIMIT } from './map.js';
-import { formatDate, flagSVG, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log } from './nations.js';
+import {
+  formatDate, flagSVG, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log,
+  deleteNation, createAlliance, joinAlliance, leaveAlliance, isAllied,
+} from './nations.js';
 
 const ICONS = {
   play: '<path d="M7.5 5v14l11.5-7z"/>',
@@ -32,6 +36,14 @@ const ICONS = {
   anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 10.5h8"/><path d="M4.5 13.5c.4 4.2 3.6 7.5 7.5 7.5s7.1-3.3 7.5-7.5"/>',
   ship: '<path d="M3 15h18l-2.5 4.5h-13z"/><path d="M6 15v-4h12v4"/><path d="M10 11V7h4v4"/>',
   plane: '<path d="M12 2.8c.9 0 1.4 1 1.4 2.6v4.3l7.6 4.5v2l-7.6-2.4v4.4l2.4 1.9V22L12 21l-3.8 1v-1.9l2.4-1.9v-4.4L3 17.2v-2l7.6-4.5V5.4c0-1.6.5-2.6 1.4-2.6z"/>',
+  crown: '<path d="M3.5 8l4.2 4L12 5l4.3 7 4.2-4-1.8 10.5H5.3z"/><path d="M5.5 21h13"/>',
+  radiation: '<circle cx="12" cy="12" r="1.8"/><path d="M12 4a8 8 0 0 1 6.9 4L14.4 10.6a2.9 2.9 0 0 0-2.4-1.5z"/><path d="M18.9 16a8 8 0 0 1-13.8 0l4.5-2.6a2.9 2.9 0 0 0 4.8 0z"/><path d="M5.1 8A8 8 0 0 1 12 4v5.1a2.9 2.9 0 0 0-2.4 1.5z"/>',
+  trash: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/>',
+  handshake: '<path d="M2.5 12l4-4 4 2 3-2.5 4 .5 4 4"/><path d="M6.5 8l-2 6 5 5 2-1.5"/><path d="M17.5 8l2 6-5 5-2.5-1.8"/><path d="M10.5 10l3.5 3.5M9.5 13.5l3 3"/>',
+  oil: '<path d="M12 3.5c3.2 4.2 5.5 7.4 5.5 10.5a5.5 5.5 0 0 1-11 0c0-3.1 2.3-6.3 5.5-10.5z"/><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.6"/>',
+  replay: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4.5h4.5"/><path d="M10.5 9.2v5.6l4.5-2.8z"/>',
+  release: '<path d="M7 11V7.5a5 5 0 0 1 9.6-1.9"/><rect x="4.5" y="11" width="15" height="10" rx="2"/><path d="M12 15v2"/>',
+  atom: '<circle cx="12" cy="12" r="1.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/>',
   bomb: '<circle cx="11" cy="14" r="6.5"/><path d="M15.6 9.4l2.2-2.2"/><path d="M18.5 4.5l1 1M20.5 7.5h1M17.5 3v1"/><path d="M8 12.5a3.4 3.4 0 0 1 2.5-2"/>',
   parachute: '<path d="M3 11a9 9 0 0 1 18 0"/><path d="M3 11c1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0"/><path d="M3 11l8 8M21 11l-8 8M12 11v8"/><rect x="10.5" y="18.5" width="3" height="3" rx="0.8"/>',
 };
@@ -45,9 +57,11 @@ const MODES = [
   { id: 'political', label: 'Political', icon: 'flag' },
   { id: 'alliance', label: 'Alliances', icon: 'link' },
   { id: 'terrain', label: 'Terrain', icon: 'mountain' },
-  { id: 'power', label: 'Power', icon: 'bolt' },
+  { id: 'resources', label: 'Oil & resources', icon: 'oil' },
 ];
-const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace', 'naval', 'air']);
+const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace', 'naval', 'air', 'diplomacy', 'tech', 'nuke', 'god']);
+const TOOL_GROUPS = [['map', 'World'], ['diplomacy', 'Diplomacy'], ['military', 'Military']];
+const ERA_NAMES = ['Industrial', 'Modern', 'Atomic', 'Future'];
 
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 export function fmtNum(v) {
@@ -231,11 +245,11 @@ export class UI {
     const g = this.game;
     const nameAt = (o) => (o >= 0 && o < NATION_LIMIT ? g.nations[o] : null);
     this.registerTool({
-      id: 'inspect', label: 'Inspect', icon: 'inspect', hint: 'Tap a country',
+      id: 'inspect', label: 'Inspect', icon: 'inspect', hint: 'Tap a country', group: 'map',
       onTap: (cell, info) => this.select(nameAt(info.owner) ? info.owner : -1),
     });
     this.registerTool({
-      id: 'paint', label: 'Paint borders', icon: 'brush', needsSelection: true,
+      id: 'paint', label: 'Territory brush', icon: 'brush', needsSelection: true, group: 'map',
       hint: (n) => `Painting for ${n ? n.name : '—'} · drag one finger, move map with two`,
       onDrag: (cell) => {
         const n = this.selectedNation();
@@ -255,14 +269,31 @@ export class UI {
       },
     });
     this.registerTool({
-      id: 'spawn', label: 'Spawn nation', icon: 'spawn', hint: 'Tap land to spawn a new nation',
+      id: 'spawn', label: 'Spawn country', icon: 'spawn', hint: 'Tap land to spawn a new country', group: 'map',
       onTap: (cell) => {
         const n = spawnNation(g, cell);
-        if (n) this.select(n.id); else this.toast('Tap on land to spawn a nation.');
+        if (n) this.select(n.id); else this.toast('Tap on land to spawn a country.');
       },
     });
     this.registerTool({
-      id: 'war', label: 'Declare war', icon: 'swords', needsSelection: true,
+      id: 'delete', label: 'Delete country', icon: 'trash', hint: 'Tap a country twice to erase it', group: 'map',
+      onTap: (cell, info) => {
+        const t = nameAt(info.owner);
+        if (!t) return;
+        const now = performance.now();
+        if (this.pendingDelete && this.pendingDelete.id === t.id && now - this.pendingDelete.t < 4000) {
+          this.pendingDelete = null;
+          deleteNation(g, t.id);
+          if (this.selected === t.id) this.select(-1);
+          this.toast(`${t.name} has been erased.`);
+        } else {
+          this.pendingDelete = { id: t.id, t: now };
+          this.toast(`Tap ${t.name} again to erase it.`);
+        }
+      },
+    });
+    this.registerTool({
+      id: 'war', label: 'Declare war', icon: 'swords', needsSelection: true, group: 'diplomacy',
       hint: (n) => `${n ? n.name : '—'} declares war on… tap a target`,
       onTap: (cell, info) => {
         const n = this.selectedNation(), t = nameAt(info.owner);
@@ -273,7 +304,7 @@ export class UI {
       },
     });
     this.registerTool({
-      id: 'peace', label: 'Make peace', icon: 'shield', needsSelection: true,
+      id: 'peace', label: 'Make peace', icon: 'shield', needsSelection: true, group: 'diplomacy',
       hint: (n) => `${n ? n.name : '—'} makes peace with… tap an enemy`,
       onTap: (cell, info) => {
         const n = this.selectedNation(), t = nameAt(info.owner);
@@ -282,7 +313,26 @@ export class UI {
       },
     });
     this.registerTool({
-      id: 'revolt', label: 'Start revolt', icon: 'flame', hint: 'Tap a country to spark a revolt',
+      id: 'alliance', label: 'Force alliance', icon: 'handshake', needsSelection: true, group: 'diplomacy',
+      hint: (n) => `${n ? n.name : '—'} allies with… tap a country`,
+      onTap: (cell, info) => {
+        const n = this.selectedNation(), t = nameAt(info.owner);
+        if (!t || !n) return;
+        if (t.id === n.id) { this.toast('Pick a different country.'); return; }
+        if (isAllied(g, n.id, t.id)) { this.toast(`${n.name} and ${t.name} are already allied.`); return; }
+        if (n.overlord >= 0 || t.overlord >= 0) { this.toast('Puppet states follow their overlord and cannot sign alliances.'); return; }
+        if (n.enemies.has(t.id)) makePeace(g, n.id, t.id, 'god');
+        if (t.alliance && n.alliance !== t.alliance) {
+          if (n.alliance) leaveAlliance(g, n);
+          if (!joinAlliance(g, t.alliance, n)) { this.toast(`The ${t.alliance.name} is full or at war with ${n.name}.`); return; }
+        } else if (n.alliance && !t.alliance) {
+          if (!joinAlliance(g, n.alliance, t)) { this.toast(`The ${n.alliance.name} is full or at war with ${t.name}.`); return; }
+        } else createAlliance(g, n, t);
+        this.toast(`${n.name} and ${t.name} are now allies.`);
+      },
+    });
+    this.registerTool({
+      id: 'revolt', label: 'Trigger revolt', icon: 'flame', hint: 'Tap a country to spark a revolt', group: 'diplomacy',
       onTap: (cell, info) => {
         const t = nameAt(info.owner);
         if (!t) return;
@@ -292,15 +342,26 @@ export class UI {
   }
 
   renderToolGrid() {
-    const grid = this.$('tool-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
-    for (const t of this.tools.values()) {
-      const b = document.createElement('button');
-      b.className = 'tool' + (t.id === this.activeTool ? ' on' : '');
-      b.innerHTML = `${icon(t.icon, 22)}<span>${esc(t.label)}</span>`;
-      b.addEventListener('click', () => this.setTool(t.id));
-      grid.appendChild(b);
+    const host = this.$('tool-grid');
+    if (!host) return;
+    host.innerHTML = '';
+    for (const [gid, title] of TOOL_GROUPS) {
+      const tools = [...this.tools.values()].filter((t) => (t.group || 'map') === gid);
+      if (!tools.length) continue;
+      const h = document.createElement('div');
+      h.className = 'sub-h tool-h';
+      h.textContent = title;
+      host.appendChild(h);
+      const grid = document.createElement('div');
+      grid.className = 'tool-grid';
+      for (const t of tools) {
+        const b = document.createElement('button');
+        b.className = 'tool' + (t.id === this.activeTool ? ' on' : '');
+        b.innerHTML = `${icon(t.icon, 22)}<span>${esc(t.label)}</span>`;
+        b.addEventListener('click', () => this.setTool(t.id));
+        grid.appendChild(b);
+      }
+      host.appendChild(grid);
     }
   }
 
@@ -342,7 +403,11 @@ export class UI {
     this.$('insp-name').textContent = n.name;
     const parts = [];
     if (n.overlord >= 0 && g.nations[n.overlord]?.alive) parts.push(`Puppet of ${g.nations[n.overlord].short}`);
-    parts.push(n.alliance ? n.alliance.name : 'Non-aligned');
+    else parts.push(n.alliance ? n.alliance.name : 'Non-aligned');
+    parts.push(ERA_NAMES[n.era || 0]);
+    const puppets = g.nations.filter((x) => x.alive && x.overlord === n.id).length;
+    if (puppets) parts.push(`${puppets} puppet${puppets === 1 ? '' : 's'}`);
+    if (n.nukes > 0) parts.push(`${n.nukes} nuke${n.nukes === 1 ? '' : 's'}`);
     if (n.blockadeLoss > 0) parts.push('Blockaded');
     if (n.warDamage > 0.15) parts.push('Bombed');
     const foes = [...n.enemies].map((e) => g.nations[e]).filter((x) => x && x.alive);
@@ -365,17 +430,32 @@ export class UI {
     this.$('ed-aggr').value = n.aggression;
     this.$('ed-aggr-val').textContent = `${Math.round(n.aggression * 100)}%`;
     this.$('ed-color').value = rgbToHex(n.color);
+    this.$('ed-gold').value = Math.round(n.gold);
+    this.$('ed-oil').value = Math.round(n.oil);
+    this.$('ed-manpower').value = Math.round(n.manpower);
+    this.$('ed-era').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.era === (n.era || 0)));
+    this.$('ed-release').classList.toggle('hidden', n.overlord < 0);
+    const del = this.$('ed-delete');
+    del.dataset.armed = '';
+    del.querySelector('span').textContent = 'Delete country';
+    const g = this.game;
+    const wars = [...n.enemies].map((e) => g.wars.get(e < n.id ? e * 65536 + n.id : n.id * 65536 + e)).filter(Boolean).slice(0, 4);
+    this.$('ed-wars').innerHTML = wars.length ? wars.map((w) => {
+      const foe = g.nations[w.a === n.id ? w.b : w.a];
+      const ex = Math.round(w.a === n.id ? w.exA : w.exB);
+      return `<div class="war-row"><span>${esc(foe.name)}</span><i style="--ex:${ex}%"></i><b>${ex}%</b></div>`;
+    }).join('') : '<div class="war-row muted">At peace</div>';
     const naval = this.game.naval;
     const navy = n.navy || { d: 0, b: 0, t: 0 };
     const atSea = naval ? naval.shipsAtSea(n.id) : { d: 0, b: 0, t: 0 };
     const ports = naval ? naval.portsOf(n.id).length : 0;
     this.$('ed-stats').innerHTML = `
       <div><span>Stability</span><b>${Math.round(n.stability)}%</b></div>
-      <div><span>Army</span><b>${fmtNum(n.manpower)} / ${fmtNum(n.maxManpower)}</b></div>
+      <div><span>Max army</span><b>${fmtNum(n.maxManpower)}</b></div>
       <div><span>Territory</span><b>${n.cells} cells</b></div>
       <div><span>Capital</span><b>${esc(n.capitalName || 'Provisional')}</b></div>
-      <div><span>Gold</span><b>${fmtNum(n.gold)}</b></div>
-      <div><span>Oil</span><b>${fmtNum(n.oil)}</b></div>
+      <div><span>Overlord</span><b>${n.overlord >= 0 ? esc(g.nations[n.overlord].name) : 'Independent'}</b></div>
+      <div><span>Nuclear warheads</span><b>${n.nukes || 0}</b></div>
       <div><span>Ports</span><b>${ports}${n.blockadeLoss > 0 ? ` · blockaded −${Math.round(n.blockadeLoss * 100)}%` : ''}</b></div>
       <div><span>Navy (docked / at sea)</span><b>${navy.d + navy.b} war · ${navy.t} tr / ${atSea.d + atSea.b} · ${atSea.t}</b></div>
       <div><span>Air force</span><b>${(n.air || {}).f || 0} ftr · ${(n.air || {}).b || 0} bmb · ${(n.air || {}).p || 0} para</b></div>
@@ -454,7 +534,53 @@ export class UI {
       this.closeEditor();
     });
     this.$('ticker').addEventListener('click', () => { this.setDrawer(true); this.setTab('history'); });
-    this.$('btn-newworld').addEventListener('click', () => window.location.reload());
+    const twoTap = (btn, label, action) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.armed) { action(); return; }
+        btn.dataset.armed = '1';
+        const span = btn.querySelector('span');
+        span.textContent = 'Tap again to confirm';
+        btn.classList.add('armed');
+        setTimeout(() => { btn.dataset.armed = ''; span.textContent = label; btn.classList.remove('armed'); }, 3000);
+      });
+    };
+    twoTap(this.$('btn-newworld'), 'New world', () => g.restart(null));
+    twoTap(this.$('btn-replay'), 'Replay this world', () => g.restart(g.seed));
+    const num = (id, apply) => this.$(id).addEventListener('change', (e) => {
+      const n = this.selectedNation();
+      const v = Math.max(0, Math.min(1e9, Number(e.target.value) || 0));
+      if (!n) return;
+      apply(n, v);
+      this.renderInspector(true);
+    });
+    num('ed-gold', (n, v) => { n.gold = v; });
+    num('ed-oil', (n, v) => { n.oil = v; });
+    num('ed-manpower', (n, v) => { n.manpower = v; });
+    this.$('ed-era').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      const n = this.selectedNation();
+      if (!n) return;
+      if (g.diplomacy) g.diplomacy.setEra(n, +b.dataset.era); else n.era = +b.dataset.era;
+      log(g, `${n.name} is moved to the ${ERA_NAMES[n.era]} Era`, 'god', [n.id]);
+      this.openEditor();
+      this.renderInspector(true);
+    }));
+    this.$('ed-release').addEventListener('click', () => {
+      const n = this.selectedNation();
+      if (n && g.diplomacy) { g.diplomacy.release(n); this.openEditor(); this.renderInspector(true); }
+    });
+    this.$('ed-delete').addEventListener('click', (e) => {
+      const n = this.selectedNation();
+      const btn = e.currentTarget;
+      if (!n) return;
+      if (btn.dataset.armed) {
+        this.closeEditor();
+        deleteNation(g, n.id);
+        this.select(-1);
+        return;
+      }
+      btn.dataset.armed = '1';
+      btn.querySelector('span').textContent = 'Tap again to delete';
+    });
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); this.$('btn-play').click(); }

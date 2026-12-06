@@ -389,6 +389,7 @@ export function newNation(game, props) {
     manpower: 0, maxManpower: 1, stability: 72,
     gold: props.gold ?? 0, oil: props.oil ?? 0, oilCells: 0, blockadeLoss: 0, navy: { d: 0, b: 0, t: 0 },
     warDamage: 0, air: { f: 0, b: 0, p: 0 },
+    era: props.era ?? 0, research: props.research ?? 0, nukes: 0, puppetSince: -1,
     alliance: null, overlord: -1,
     enemies: new Set(), neighbors: new Map(), front: 0,
     nextThink: game.day + game.rng() * THINK_DAYS, capitalLostDay: -99999, warCooldown: game.day + 30 + game.rng() * 240,
@@ -400,13 +401,25 @@ export function newNation(game, props) {
 
 export function coreOf(n) { return Math.min(n.cells, n.coreCells + (n.isRebel || !n.territory ? n.foundCells : 0)); }
 
-// Gold pays for ports, airbases, ships and planes; Oil (from oil fields, plus a trickle
-// everywhere) fuels them. Naval blockades and strategic bombing (warDamage) cut both.
-function updateEconomy(n, days) {
+// Gold pays for ports, airbases, ships, planes and nukes; Oil (from oil fields, plus a trickle
+// everywhere) fuels them. Naval blockades and strategic bombing (warDamage) cut both, and a
+// puppet state hands 35% of its income to its overlord as tribute.
+export const TRIBUTE = 0.35;
+function updateEconomy(game, n, days) {
   const core = coreOf(n);
-  const goldInc = (core * 0.06 + (n.cells - core) * 0.03) * (0.6 + n.stability / 250) * (1 - n.blockadeLoss) * (1 - n.warDamage);
+  let goldInc = (core * 0.06 + (n.cells - core) * 0.03) * (0.6 + n.stability / 250) * (1 - n.blockadeLoss) * (1 - n.warDamage);
+  let oilInc = (n.oilCells * 1.1 + n.cells * 0.006) * (1 - n.blockadeLoss * 0.8) * Math.max(0, 1 - n.warDamage * 1.2);
+  n.goldIncome = goldInc;
+  if (n.overlord >= 0) {
+    const o = game.nations[n.overlord];
+    if (o && o.alive) {
+      o.gold = Math.min(o.gold + goldInc * TRIBUTE * days, 4000 + o.cells * 12);
+      o.oil = Math.min(o.oil + oilInc * TRIBUTE * days, 1500 + o.oilCells * 30);
+      goldInc *= 1 - TRIBUTE;
+      oilInc *= 1 - TRIBUTE;
+    }
+  }
   n.gold = Math.min(n.gold + goldInc * days, 4000 + n.cells * 12);
-  const oilInc = (n.oilCells * 1.1 + n.cells * 0.006) * (1 - n.blockadeLoss * 0.8) * Math.max(0, 1 - n.warDamage * 1.2);
   n.oil = Math.min(n.oil + oilInc * days, 1500 + n.oilCells * 30);
   if (n.warDamage > 0) n.warDamage = Math.max(0, n.warDamage - 0.004 * days);
 }
@@ -581,7 +594,9 @@ export function declareWar(game, a, b, reason = 'border', leader = null) {
   na.enemies.add(b); nb.enemies.add(a);
   game.truces.delete(key);
   if (leader === null) {
-    const verb = reason === 'god' ? 'is ordered to declare war on' : reason === 'naval' ? 'opens an overseas war against' : reason === 'revolt' ? 'fights for independence from' : 'declares war on';
+    const verb = reason === 'god' ? 'is ordered to declare war on' : reason === 'naval' ? 'opens an overseas war against'
+      : reason === 'revolt' ? 'fights for independence from' : reason === 'independence' ? 'throws off its puppet chains and declares independence from'
+      : reason === 'coalition' ? 'leads its coalition to war against' : 'declares war on';
     if (reason !== 'revolt' && reason !== 'silent') log(game, `${na.name} ${verb} ${nb.name}`, 'war', [a, b]);
     callAllies(game, war);
   } else if (reason === 'alliance') {
@@ -601,7 +616,8 @@ function callAllies(game, war) {
   defenders.delete(nb.id); defenders.delete(na.id);
   for (const d of defenders) {
     if (isAllied(game, d, na.id)) continue;
-    if (game.rng() < 0.88) declareWar(game, d, na.id, 'alliance', war.key);
+    const bound = nations[d].overlord === nb.id || nb.overlord === d;
+    if (bound || game.rng() < 0.88) declareWar(game, d, na.id, 'alliance', war.key);
   }
   const attackers = new Set();
   if (na.alliance) for (const m of na.alliance.members) attackers.add(m);
@@ -610,7 +626,8 @@ function callAllies(game, war) {
   for (const m of attackers) {
     if (isAllied(game, m, nb.id) || isTruce(game, m, nb.id)) continue;
     const borders = nations[m].neighbors.has(nb.id);
-    if (nations[m].overlord === na.id || game.rng() < (borders ? 0.6 : 0.2)) declareWar(game, m, nb.id, 'alliance', war.key);
+    const coalition = na.alliance && na.alliance.coalition === nb.id;
+    if (nations[m].overlord === na.id || coalition || game.rng() < (borders ? 0.6 : 0.2)) declareWar(game, m, nb.id, 'alliance', war.key);
   }
 }
 
@@ -624,6 +641,13 @@ export function makePeace(game, a, b, kind = 'white', quiet = false) {
   return true;
 }
 
+// Side wars dragged in by alliances, and wars where nobody ever took a cell, end without a
+// headline so the history log stays readable.
+function quietPeace(war, kind) {
+  if (kind.startsWith('capitulate')) return false;
+  return war.leader !== war.key || (war.gainA === 0 && war.gainB === 0);
+}
+
 function endWar(game, war, kind, quiet) {
   if (!game.wars.has(war.key)) return;
   game.wars.delete(war.key);
@@ -634,12 +658,15 @@ function endWar(game, war, kind, quiet) {
   nb.warCooldown = Math.max(nb.warCooldown, game.day + 150 + game.rng() * 220);
   if (!quiet && na.alive && nb.alive) {
     let text;
+    const city = (game.rng() < 0.5 ? na.capitalName || nb.capitalName : nb.capitalName || na.capitalName) || 'the Front';
     if (kind === 'capitulate-a') text = `${na.name} capitulates to ${nb.name}`;
     else if (kind === 'capitulate-b') text = `${nb.name} capitulates to ${na.name}`;
-    else if (kind === 'stalemate') text = `The ${na.short}–${nb.short} war ends in stalemate`;
+    else if (kind === 'stalemate') text = `Bled dry by stalemate, ${na.name} and ${nb.name} sign the Treaty of ${city}`;
+    else if (kind === 'treaty') text = `${na.name} and ${nb.name} sign the Treaty of ${city}, freezing the front line`;
     else if (kind === 'god') text = `Peace is imposed between ${na.name} and ${nb.name}`;
-    else text = `${na.name} and ${nb.name} sign a white peace`;
-    log(game, text, 'peace', [war.a, war.b]);
+    else if (kind === 'puppet') text = '';
+    else text = `Exhausted, ${na.name} and ${nb.name} agree to a negotiated peace in ${city}`;
+    if (text) log(game, text, 'peace', [war.a, war.b]);
   }
   game.emit('peace', { war, kind });
 }
@@ -665,9 +692,14 @@ function evaluateWars(game) {
     if (age < 20) continue;
     const idle = game.day - war.lastCapture;
     let kind = null;
+    // A long, bloody war where the front barely moved ends in a negotiated treaty that keeps
+    // whatever each side holds, instead of grinding on to total extinction.
+    const net = Math.abs(war.gainA - war.gainB);
+    const base = Math.max(12, Math.min(war.startA, war.startB));
     if (war.exA > 80 && war.exB < 60) kind = 'capitulate-a';
     else if (war.exB > 80 && war.exA < 60) kind = 'capitulate-b';
     else if (age < 60) continue;
+    else if (age > 240 && net < base * 0.06 && war.exA > 40 && war.exB > 40) kind = 'treaty';
     else if (war.exA > 68 && war.exB > 68) kind = 'white';
     else if (idle > 160) kind = 'stalemate';
     if (!kind) continue;
@@ -675,7 +707,7 @@ function evaluateWars(game) {
       const loser = kind === 'capitulate-a' ? na : nb, winner = kind === 'capitulate-a' ? nb : na;
       if (game.runHook('capitulation', winner, loser, war)) continue;
     } else if (game.runHook('peaceDeal', na, nb, war, kind)) continue;
-    makePeace(game, war.a, war.b, kind);
+    makePeace(game, war.a, war.b, kind, quietPeace(war, kind));
   }
 }
 
@@ -754,7 +786,25 @@ export function leaveAlliance(game, n, quiet = false) {
   game.requestRepaint('alliance');
 }
 
-function dissolveAlliance(game, al) {
+// Several members at once, custom name (used for anti-blob coalitions). Members leave their
+// previous alliances.
+export function formAlliance(game, members, name, extra = {}) {
+  const list = members.filter((n) => n && n.alive && n.overlord < 0);
+  if (list.length < 2) return null;
+  for (const n of list) if (n.alliance) leaveAlliance(game, n, true);
+  const al = {
+    id: game.allianceSeq++, name,
+    color: (extra.color || ALLIANCE_COLORS[game.allianceSeq % ALLIANCE_COLORS.length]).slice(),
+    members: new Set(list.map((n) => n.id)), founded: game.day, founder: list[0].id, ...extra,
+  };
+  game.alliances.push(al);
+  for (const n of list) n.alliance = al;
+  game.emit('alliance', { type: 'create', alliance: al });
+  game.requestRepaint('alliance');
+  return al;
+}
+
+export function dissolveAlliance(game, al) {
   for (const m of al.members) game.nations[m].alliance = null;
   al.members.clear();
   const i = game.alliances.indexOf(al);
@@ -887,7 +937,7 @@ export function liberate(game, parent, territoryId, opts = {}) {
   const { origin } = game;
   const before = parent.cells;
   const wasAlive = t.alive;
-  if (!wasAlive) reviveNation(game, t);
+  if (!wasAlive) { reviveNation(game, t); t.era = Math.max(t.era, parent.era); t.research = Math.max(t.research, parent.research * 0.8); }
   const moved = transferCells(game, parent.id, t.id, (i) => origin[i] === t.id);
   if (!moved) { if (!wasAlive) t.alive = false; return false; }
   if (!wasAlive) {
@@ -960,7 +1010,7 @@ export function civilWar(game, n, opts = {}) {
   const [h, s, l] = rgbToHsl(n.color);
   let color = hslToRgb((h + 28 + game.rng() * 40) % 360, Math.min(0.6, s + 0.05), Math.max(0.4, Math.min(0.68, l + (game.rng() < 0.5 ? -0.1 : 0.1))));
   if (colorDist(color, n.color) < 90) color = pickDistinct(game, [n.color], game.rng);
-  const r = newNation(game, { name: rebelName(game, n, dir), isRebel: true, color });
+  const r = newNation(game, { name: rebelName(game, n, dir), isRebel: true, color, era: n.era, research: n.research * 0.9 });
   r.short = r.name.length > 18 ? r.name.replace("People's Republic of ", '').replace(' Liberation Front', ' Front') : r.name;
   game.map?.refreshNationColor(r.id);
   game.scriptedTransfer = true;
@@ -1085,7 +1135,8 @@ function killNation(game, id, killerId) {
   n.label = null;
   n.manpower = 0;
   n.gold = 0; n.oil = 0; n.blockadeLoss = 0; n.navy = { d: 0, b: 0, t: 0 };
-  n.warDamage = 0; n.air = { f: 0, b: 0, p: 0 };
+  n.warDamage = 0; n.air = { f: 0, b: 0, p: 0 }; n.nukes = 0;
+  n.overlord = -1; n.puppetSince = -1;
   if (!n.annexLogged) log(game, killer ? `${n.name} has been conquered by ${killer.name}` : `${n.name} has ceased to exist`, 'annex', killer ? [killer.id, id] : [id]);
   game.emit('nationDied', { nation: n, killer });
   game.labelsDirty = 999;
@@ -1139,7 +1190,9 @@ export function spawnNation(game, cell, opts = {}) {
   const avoid = [];
   for (const i of region) { prev.add(owner[i]); }
   for (const p of prev) avoid.push(game.nations[p].color);
-  const n = newNation(game, { name: opts.name || randomName(game), color: pickDistinct(game, avoid, game.rng), isRebel: true, aggression: 0.75 });
+  let era = 0;
+  for (const p of prev) era = Math.max(era, game.nations[p].era || 0);
+  const n = newNation(game, { name: opts.name || randomName(game), color: pickDistinct(game, avoid, game.rng), isRebel: true, aggression: 0.75, era });
   game.map?.refreshNationColor(n.id);
   game.scriptedTransfer = true;
   for (const i of region) game.setOwner(i, n.id, -1);
@@ -1174,7 +1227,7 @@ export function updateNations(game, days) {
     const regen = n.maxManpower * 0.0065 * days * (n.enemies.size ? 0.8 : 1.1);
     if (n.manpower < n.maxManpower) n.manpower = Math.min(n.maxManpower, n.manpower + regen);
     else n.manpower -= (n.manpower - n.maxManpower) * Math.min(1, 0.03 * days);
-    updateEconomy(n, days);
+    updateEconomy(game, n, days);
   }
   game.warEvalTimer -= days;
   if (game.warEvalTimer <= 0) { game.warEvalTimer = 4; evaluateWars(game); }
@@ -1190,4 +1243,61 @@ export function updateNations(game, days) {
     game.runHook('think', n);
   }
   processPending(game);
+}
+
+// ---------------------------------------------------------------------------
+// Delete a country (God Mode): its land is absorbed by the neighbours, spreading inward from
+// every border. Islands nobody touches go to the nation with the nearest capital.
+// ---------------------------------------------------------------------------
+export function deleteNation(game, id) {
+  const n = game.nations[id];
+  if (!n || !n.alive) return false;
+  const { owner } = game;
+  const assign = new Int32Array(GRID_N).fill(-1);
+  const q = [];
+  for (let i = 0; i < GRID_N; i++) {
+    if (owner[i] !== id) continue;
+    const x = i % GRID_W;
+    for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
+      if (j < 0 || j >= GRID_N) continue;
+      const o = owner[j];
+      if (o < NATION_LIMIT && o !== id && game.nations[o].alive) { assign[i] = o; q.push(i); break; }
+    }
+  }
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h];
+    const x = i % GRID_W;
+    for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
+      if (j < 0 || j >= GRID_N || owner[j] !== id || assign[j] >= 0) continue;
+      assign[j] = assign[i];
+      q.push(j);
+    }
+  }
+  let fallback = -1;
+  if (n.capital >= 0) {
+    const cx = n.capital % GRID_W, cy = (n.capital / GRID_W) | 0;
+    let bd = Infinity;
+    for (const m of game.nations) {
+      if (!m.alive || m.id === id || m.capital < 0) continue;
+      let dx = Math.abs((m.capital % GRID_W) - cx);
+      if (dx > GRID_W / 2) dx = GRID_W - dx;
+      const d = dx * dx + (((m.capital / GRID_W) | 0) - cy) ** 2;
+      if (d < bd) { bd = d; fallback = m.id; }
+    }
+  }
+  n.annexLogged = true;
+  log(game, `${n.name} is erased from the map`, 'god', [id]);
+  game.scriptedTransfer = true;
+  for (let i = 0; i < GRID_N; i++) {
+    if (owner[i] !== id) continue;
+    const to = assign[i] >= 0 ? assign[i] : fallback;
+    if (to >= 0) game.setOwner(i, to, -1);
+  }
+  game.scriptedTransfer = false;
+  for (const m of game.nations) if (m.alive && m.id !== id) ensureCapital(game, m);
+  processPending(game);
+  if (n.alive) { for (const m of game.nations) if (m.overlord === id) m.overlord = -1; }
+  game.requestRepaint();
+  game.labelsDirty = 999;
+  return true;
 }

@@ -4,7 +4,9 @@
 // the naval drawing kit (ship silhouettes, wakes, anchor port badges, curved dashed sea-invasion
 // routes, pulsing amphibious landing rings, naval battle markers) and the air drawing kit
 // (fighter / bomber / transport silhouettes, contrails, flight arcs, airbase badges, scorched
-// craters, target markers, AA sites, paratrooper pocket rings and descending parachutes).
+// craters, target markers, AA sites, paratrooper pocket rings and descending parachutes), plus
+// tech-era silhouettes (ironclads, carriers, biplanes, stealth jets) and the nuclear kit
+// (ICBM, mushroom cloud, fallout crater).
 
 import { GRID_W } from './map.js';
 
@@ -84,6 +86,10 @@ export class Animations {
         color: o.color || [235, 235, 225], life: 1.5 + Math.random() * 0.6, age: -k * 0.12, sway: Math.random() * 6.28,
       });
     }
+  }
+  // Nuclear mushroom cloud rising from (x, y).
+  mushroom(x, y, o = {}) {
+    this.effects.push({ type: 'mushroom', x, y, life: o.life || 7.5, age: 0, size: o.size || 1 });
   }
   explosion(x, y, o = {}) {
     this.flash(x, y, { radius: (o.radius || 3) * 0.9 });
@@ -216,6 +222,79 @@ export class Animations {
     return c;
   }
 
+  // Flat, outlined mushroom cloud in the map's cartographic style: every lobe is stroked first
+  // with a dark outline and then filled, so only the silhouette carries the border.
+  drawMushroom(ctx, v, e) {
+    const p = clamp(e.age / e.life, 0, 1);
+    const [sx, sy] = v.worldToScreen(e.x, e.y);
+    const S = 17 * clamp(v.scale * 0.5, 0.75, 2) * e.size;
+    if (sx < -S * 3 || sx > v.vw + S * 3 || sy < -S * 2 || sy > v.vh + S * 4) return;
+    const rise = 1 - Math.pow(1 - Math.min(1, p * 2.4), 3);
+    const fade = p > 0.7 ? (1 - p) / 0.3 : 1;
+    const heat = clamp(1 - p * 2.2, 0, 1);
+    const drift = S * 0.22 * p;
+    const top = sy - S * (0.6 + 1.75 * rise);
+    const capX = sx + drift;
+    const capR = S * (0.38 + 0.5 * rise + 0.12 * p);
+    const mix = (a, b, t) => `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+    const cool = 1 - heat;
+    const body = mix([255, 168, 84], [150, 136, 122], cool);
+    const lit = mix([255, 226, 150], [190, 178, 164], cool);
+    const shade = mix([214, 96, 52], [104, 92, 82], cool);
+    const stemW0 = S * 0.24, stemW1 = S * 0.13;
+    const stemTop = top + capR * 0.35;
+    const stem = new Path2D();
+    stem.moveTo(sx - stemW0, sy);
+    stem.quadraticCurveTo(sx - stemW1 * 0.6 + drift * 0.4, (sy + stemTop) / 2, capX - stemW1, stemTop);
+    stem.lineTo(capX + stemW1, stemTop);
+    stem.quadraticCurveTo(sx + stemW1 * 0.6 + drift * 0.4, (sy + stemTop) / 2, sx + stemW0, sy);
+    stem.closePath();
+    const skirtR = S * (0.45 + 0.9 * rise);
+    const lobes = [[0, -0.42, 0.62], [-0.55, -0.1, 0.55], [0.55, -0.1, 0.55], [-0.85, 0.2, 0.4], [0.85, 0.2, 0.4], [-0.3, 0.18, 0.58], [0.3, 0.18, 0.58], [0, 0.05, 0.7]];
+    const collarY = sy - (sy - stemTop) * 0.52;
+    const collarR = S * (0.3 + 0.25 * rise);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(16,14,12,0.92)';
+    // ground skirt of dust
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(sx, sy, skirtR, skirtR * 0.26, 0, 0, Math.PI * 2);
+    ctx.fillStyle = shade; ctx.fill(); ctx.stroke();
+    // silhouette outline pass
+    ctx.lineWidth = 3;
+    ctx.stroke(stem);
+    for (const [ox, oy, rr] of lobes) { ctx.beginPath(); ctx.arc(capX + ox * capR, top + oy * capR, rr * capR, 0, Math.PI * 2); ctx.stroke(); }
+    // fill pass
+    ctx.fillStyle = body;
+    ctx.fill(stem);
+    for (const [ox, oy, rr] of lobes) { ctx.beginPath(); ctx.arc(capX + ox * capR, top + oy * capR, rr * capR, 0, Math.PI * 2); ctx.fill(); }
+    // underside shadow band and stem shading
+    ctx.fillStyle = shade;
+    ctx.beginPath(); ctx.ellipse(capX, top + capR * 0.52, capR * 0.78, capR * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = fade * 0.55;
+    ctx.beginPath(); ctx.moveTo(sx + stemW0 * 0.15, sy); ctx.lineTo(sx + stemW0, sy); ctx.lineTo(capX + stemW1, stemTop); ctx.lineTo(capX + stemW1 * 0.2, stemTop); ctx.closePath(); ctx.fill();
+    // highlights on the crown
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = lit;
+    ctx.beginPath(); ctx.arc(capX - capR * 0.18, top - capR * 0.55, capR * 0.32, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(capX - capR * 0.62, top - capR * 0.2, capR * 0.22, 0, Math.PI * 2); ctx.fill();
+    // condensation collar around the stem
+    if (rise > 0.35) {
+      ctx.globalAlpha = fade * Math.min(1, (rise - 0.35) * 3);
+      ctx.lineWidth = 1.75;
+      ctx.beginPath(); ctx.ellipse(sx + drift * 0.5, collarY, collarR, collarR * 0.24, 0, 0, Math.PI * 2);
+      ctx.fillStyle = lit; ctx.fill(); ctx.stroke();
+    }
+    // white-hot core while the fireball is still burning
+    if (heat > 0.05) {
+      ctx.globalAlpha = heat;
+      ctx.fillStyle = 'rgb(255,248,222)';
+      ctx.beginPath(); ctx.arc(capX, top - capR * 0.05, capR * 0.36, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   renderEffects(ctx, v) {
     this.view = v;
     if (!this.effects.length) return;
@@ -223,7 +302,8 @@ export class Animations {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const e of this.effects) {
       if (e.age < 0) continue;
-      if (e.type !== 'path' && (e.x < v.x0 - 8 || e.x > v.x1 + 8 || e.y < v.y0 - 8 || e.y > v.y1 + 8)) continue;
+      if (e.type !== 'path' && e.type !== 'mushroom' && (e.x < v.x0 - 8 || e.x > v.x1 + 8 || e.y < v.y0 - 8 || e.y > v.y1 + 8)) continue;
+      if (e.type === 'mushroom') { this.drawMushroom(ctx, v, e); continue; }
       if (e.type === 'ring') {
         const p = clamp(e.age / e.life, 0, 1);
         const [x, y] = v.worldToScreen(e.x, e.y);
@@ -348,12 +428,18 @@ export function darken(c, k) { return [c[0] * (1 - k), c[1] * (1 - k), c[2] * (1
 
 // kind: 'destroyer' | 'battleship' | 'transport'. The bow points along +angle.
 export function drawShip(ctx, kind, x, y, angle, size, color) {
-  const L = size, Wd = size * (kind === 'battleship' ? 0.36 : kind === 'transport' ? 0.42 : 0.27);
+  const L = size, Wd = size * (kind === 'battleship' ? 0.36 : kind === 'transport' ? 0.42 : kind === 'carrier' ? 0.34 : kind === 'ironclad' ? 0.36 : 0.27);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.beginPath();
-  if (kind === 'transport') {
+  if (kind === 'carrier') {
+    ctx.moveTo(L * 0.56, -Wd * 0.2); ctx.lineTo(L * 0.5, Wd * 0.5); ctx.lineTo(-L * 0.52, Wd * 0.5);
+    ctx.lineTo(-L * 0.56, -Wd * 0.35); ctx.lineTo(-L * 0.2, -Wd * 0.5); ctx.lineTo(L * 0.4, -Wd * 0.5);
+  } else if (kind === 'ironclad') {
+    ctx.moveTo(L * 0.48, 0); ctx.lineTo(L * 0.3, Wd / 2); ctx.lineTo(-L * 0.44, Wd / 2);
+    ctx.lineTo(-L * 0.5, 0); ctx.lineTo(-L * 0.44, -Wd / 2); ctx.lineTo(L * 0.3, -Wd / 2);
+  } else if (kind === 'transport') {
     ctx.moveTo(L * 0.5, 0); ctx.lineTo(L * 0.34, Wd / 2); ctx.lineTo(-L * 0.5, Wd / 2);
     ctx.lineTo(-L * 0.5, -Wd / 2); ctx.lineTo(L * 0.34, -Wd / 2);
   } else {
@@ -368,7 +454,18 @@ export function drawShip(ctx, kind, x, y, angle, size, color) {
   ctx.stroke();
   ctx.fill();
   ctx.fillStyle = rgb(lighten(color, 0.45));
-  if (kind === 'transport') {
+  if (kind === 'carrier') {
+    ctx.fillRect(-L * 0.08, -Wd * 0.48, L * 0.18, Wd * 0.22);
+    ctx.strokeStyle = rgb(lighten(color, 0.6));
+    ctx.lineWidth = Math.max(0.6, size * 0.035);
+    ctx.setLineDash([size * 0.06, size * 0.05]);
+    ctx.beginPath(); ctx.moveTo(-L * 0.46, Wd * 0.15); ctx.lineTo(L * 0.44, Wd * 0.05); ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (kind === 'ironclad') {
+    ctx.fillRect(-L * 0.22, -Wd * 0.3, L * 0.38, Wd * 0.6);
+    ctx.fillStyle = '#1a1f26';
+    ctx.beginPath(); ctx.arc(-L * 0.03, 0, Wd * 0.17, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'transport') {
     for (let k = 0; k < 3; k++) ctx.fillRect(-L * 0.36 + k * L * 0.2, -Wd * 0.28, L * 0.15, Wd * 0.56);
   } else if (kind === 'battleship') {
     ctx.beginPath(); ctx.arc(L * 0.2, 0, Wd * 0.22, 0, Math.PI * 2); ctx.arc(-L * 0.24, 0, Wd * 0.22, 0, Math.PI * 2); ctx.fill();
@@ -524,7 +621,23 @@ export function drawPlane(ctx, kind, x, y, angle, size, color) {
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.beginPath();
-  if (kind === 'fighter') {
+  if (kind === 'biplane') {
+    ctx.moveTo(L * 0.42, -L * 0.06); ctx.lineTo(L * 0.42, L * 0.06); ctx.lineTo(L * 0.2, L * 0.06);
+    ctx.lineTo(L * 0.2, L * 0.48); ctx.lineTo(L * 0.02, L * 0.48); ctx.lineTo(L * 0.02, L * 0.06);
+    ctx.lineTo(-L * 0.34, L * 0.05); ctx.lineTo(-L * 0.34, L * 0.2); ctx.lineTo(-L * 0.46, L * 0.2);
+    ctx.lineTo(-L * 0.46, -L * 0.2); ctx.lineTo(-L * 0.34, -L * 0.2); ctx.lineTo(-L * 0.34, -L * 0.05);
+    ctx.lineTo(L * 0.02, -L * 0.06); ctx.lineTo(L * 0.02, -L * 0.48); ctx.lineTo(L * 0.2, -L * 0.48);
+    ctx.lineTo(L * 0.2, -L * 0.06);
+  } else if (kind === 'stealth') {
+    ctx.moveTo(L * 0.58, 0); ctx.lineTo(L * 0.2, L * 0.1); ctx.lineTo(-L * 0.12, L * 0.44); ctx.lineTo(-L * 0.3, L * 0.44);
+    ctx.lineTo(-L * 0.24, L * 0.16); ctx.lineTo(-L * 0.5, L * 0.3); ctx.lineTo(-L * 0.42, 0);
+    ctx.lineTo(-L * 0.5, -L * 0.3); ctx.lineTo(-L * 0.24, -L * 0.16); ctx.lineTo(-L * 0.3, -L * 0.44);
+    ctx.lineTo(-L * 0.12, -L * 0.44); ctx.lineTo(L * 0.2, -L * 0.1);
+  } else if (kind === 'stealthbomber') {
+    ctx.moveTo(L * 0.42, 0); ctx.lineTo(-L * 0.2, L * 0.6); ctx.lineTo(-L * 0.34, L * 0.48); ctx.lineTo(-L * 0.22, L * 0.3);
+    ctx.lineTo(-L * 0.36, L * 0.16); ctx.lineTo(-L * 0.24, 0); ctx.lineTo(-L * 0.36, -L * 0.16); ctx.lineTo(-L * 0.22, -L * 0.3);
+    ctx.lineTo(-L * 0.34, -L * 0.48); ctx.lineTo(-L * 0.2, -L * 0.6);
+  } else if (kind === 'fighter') {
     ctx.moveTo(L * 0.55, 0);
     ctx.lineTo(L * 0.1, L * 0.08); ctx.lineTo(-L * 0.12, L * 0.42); ctx.lineTo(-L * 0.26, L * 0.42);
     ctx.lineTo(-L * 0.2, L * 0.1); ctx.lineTo(-L * 0.38, L * 0.1); ctx.lineTo(-L * 0.48, L * 0.24);
@@ -733,4 +846,54 @@ export function drawParachute(ctx, x, y, size, color, p = 0) {
   ctx.beginPath(); ctx.arc(x, y + s * 0.38, s * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = '#1a1f26';
   ctx.fill();
+}
+
+// ---------------------------------------------------------------------------
+// Nuclear kit
+// ---------------------------------------------------------------------------
+export function drawMissile(ctx, x, y, angle, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const g = ctx.createRadialGradient(-size * 0.62, 0, 0, -size * 0.62, 0, size * 0.5);
+  g.addColorStop(0, 'rgba(255, 236, 190, 0.95)');
+  g.addColorStop(0.5, 'rgba(255, 150, 70, 0.6)');
+  g.addColorStop(1, 'rgba(255, 120, 40, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(-size * 0.62, 0, size * 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(size * 0.55, 0);
+  ctx.quadraticCurveTo(size * 0.38, size * 0.11, size * 0.22, size * 0.11);
+  ctx.lineTo(-size * 0.34, size * 0.11); ctx.lineTo(-size * 0.48, size * 0.26); ctx.lineTo(-size * 0.5, size * 0.11);
+  ctx.lineTo(-size * 0.5, -size * 0.11); ctx.lineTo(-size * 0.48, -size * 0.26); ctx.lineTo(-size * 0.34, -size * 0.11);
+  ctx.lineTo(size * 0.22, -size * 0.11);
+  ctx.quadraticCurveTo(size * 0.38, -size * 0.11, size * 0.55, 0);
+  ctx.closePath();
+  ctx.fillStyle = '#ece7dd';
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+}
+
+// Fallout crater: scorched blotch with a muted olive rim. fade 0..1.
+let FALLOUT = null;
+export function drawFallout(ctx, x, y, r, fade) {
+  if (!FALLOUT) {
+    FALLOUT = document.createElement('canvas');
+    FALLOUT.width = FALLOUT.height = 128;
+    const c = FALLOUT.getContext('2d');
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(16, 13, 10, 0.92)');
+    g.addColorStop(0.42, 'rgba(40, 32, 22, 0.75)');
+    g.addColorStop(0.62, 'rgba(122, 128, 66, 0.42)');
+    g.addColorStop(0.8, 'rgba(140, 148, 78, 0.18)');
+    g.addColorStop(1, 'rgba(140, 148, 78, 0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  }
+  ctx.globalAlpha = fade;
+  ctx.drawImage(FALLOUT, x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
 }
