@@ -632,7 +632,7 @@ export class MapRenderer {
       c = lead.alliance ? mix(lead.alliance.color, n.color, 0.14) : mix(MODE_NEUTRAL, n.color, 0.16);
     } else if (this.mode === 'power') {
       c = ramp(POWER_RAMP, Math.log10(n.manpower + 10) / 6.3);
-    } else if (this.mode === 'naval') {
+    } else if (this.mode === 'naval' || this.mode === 'air') {
       c = mix(c, [58, 66, 78], 0.58);
     }
     if (n.id === this.selected) c = mix(c, [255, 255, 255], 0.2);

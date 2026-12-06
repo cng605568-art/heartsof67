@@ -15,7 +15,14 @@ battles named after the sea they happen in, blockade enemy ports (cutting income
 troops on enemy beaches, creating fortified beachheads that push inland. Island nations go to war overseas.
 New Naval map mode (sea control) and a God-Mode **Force naval invasion** tool.
 
-**Next:** `combat_air.js` and `diplomacy.js` plug into the hooks documented at the top of `www/main.js`.
+**Phase 3 (this version adds):** sky warfare. Airbases (Gold) host Fighters, Bombers and Paratrooper
+Transports (Gold + Oil). Fighters project air-superiority zones and intercept raids; capitals fire anti-air.
+Close air support weakens defenders on stalled fronts; strategic raids hit ports, airbases, oil fields and
+capitals (draining Gold, Oil and Stability, leaving smoking craters). Paratroopers drop behind the lines or
+near capitals and must link up with the main front before their supplies run out, or surrender.
+New Air map mode and God-Mode **Order bombing raid** and **Drop paratroopers** tools.
+
+**Next:** `diplomacy.js` (puppet states, peace treaties) plugs into the hooks documented at the top of `www/main.js`.
 
 ## Get the APK
 
@@ -41,7 +48,8 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/nations.js` | Countries, capitals, flags, AI, alliances, wars, revolts, history |
 | `www/combat_land.js` | Pixel frontline combat |
 | `www/combat_naval.js` | Ports, fleets, sea pathfinding, battles, blockades, amphibious invasions |
-| `www/animations.js` | Marching chevrons, effects, ships, wakes, invasion routes, landing rings |
+| `www/combat_air.js` | Airbases, fighters, AA, close air support, strategic bombing, paratrooper pockets |
+| `www/animations.js` | Chevrons, effects, ships, planes, contrails, routes, craters, parachutes |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
 | `www/world-110m.json` | Offline world map |
 

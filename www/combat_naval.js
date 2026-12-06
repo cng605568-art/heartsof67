@@ -237,6 +237,7 @@ class NavalSystem {
     this.portTimer = 0;
     this.modTimer = 0;
     this.stamped = [];
+    this.mods = game.addModLayer();
     this.ctrlOwner = new Int32Array(ZN).fill(-1);
     this.ctrlStr = new Float32Array(ZN);
     this.ctrlCanvas = document.createElement('canvas');
@@ -573,7 +574,7 @@ class NavalSystem {
     if (n.manpower < n.maxManpower * 0.7 || n.navy.t < 2) return;
     let land = 0;
     for (const c of n.neighbors.values()) land += c;
-    const p = land === 0 ? 0.035 + n.aggression * 0.05 : 0.006 + n.aggression * 0.012;
+    const p = land === 0 ? 0.02 + n.aggression * 0.03 : 0.004 + n.aggression * 0.008;
     if (g.rng() > p) return;
     const comps = new Set(myPorts.map((pt) => pt.comp));
     const reachable = new Set();
@@ -889,9 +890,11 @@ class NavalSystem {
 
   restampMods() {
     const g = this.game;
-    const { defMod, atkMod, owner } = g;
-    for (const i of this.stamped) { defMod[i] = 1; atkMod[i] = 1; }
-    this.stamped.length = 0;
+    const { owner } = g;
+    const defMod = this.mods.def, atkMod = this.mods.atk;
+    const touched = this.stamped;
+    for (const i of touched) { defMod[i] = 1; atkMod[i] = 1; }
+    this.stamped = [];
     for (const b of this.beachheads) {
       const frac = Math.max(0, (b.until - g.day) / BEACH_DAYS);
       if (frac <= 0) continue;
@@ -901,7 +904,7 @@ class NavalSystem {
           const j = cellAt(b.x + dx, b.y + dy);
           if (j < 0 || owner[j] !== b.owner) continue;
           defMod[j] = Math.max(defMod[j], 1 + 1.3 * frac);
-          atkMod[j] = Math.max(atkMod[j], 1 + 0.9 * frac);
+          atkMod[j] = Math.max(atkMod[j], 1 + 0.6 * frac);
           this.stamped.push(j);
         }
       }
@@ -919,6 +922,25 @@ class NavalSystem {
         }
       }
     }
+    g.refreshMods(touched);
+    g.refreshMods(this.stamped);
+  }
+
+  // Strategic bombing of a port (called by the air system): sinks docked ships, burns gold.
+  bombPort(p, bombers) {
+    const g = this.game;
+    const n = g.nations[p.owner];
+    if (!n || !n.alive) return 0;
+    let sunk = 0;
+    const want = Math.max(0, Math.round(bombers * (0.35 + g.rng() * 0.45)));
+    for (let k = 0; k < want; k++) {
+      const kind = n.navy.t > 0 && g.rng() < 0.4 ? 't' : n.navy.d > 0 ? 'd' : n.navy.b > 0 ? 'b' : n.navy.t > 0 ? 't' : null;
+      if (!kind) break;
+      n.navy[kind]--;
+      sunk++;
+    }
+    n.gold = Math.max(0, n.gold - bombers * 20);
+    return sunk;
   }
 
   // --- battles ----------------------------------------------------------------------
@@ -1194,8 +1216,9 @@ class NavalSystem {
     const g = this.game, s = v.scale, dpr = v.dpr, time = v.time;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const navalMode = g.map.mode === 'naval';
-    const showPorts = s >= 2.6;
+    const showPorts = s >= 3.2 || (navalMode && s >= 2.6);
     const portDots = !showPorts && navalMode;
+    const sel = g.ui ? g.ui.selected : -1;
     const showFleets = s >= 2.0 || navalMode;
     const detailed = s >= 6;
     const pad = 30;
@@ -1254,7 +1277,7 @@ class NavalSystem {
         const [x, y] = v.worldToScreen((p.cell % W) + 0.5, Math.floor(p.cell / W) + 0.5);
         if (!onScreen(x, y)) continue;
         drawAnchorBadge(ctx, x, y, r, g.nations[p.owner].color, p.blockadedBy >= 0, time);
-        if (s >= 7 && !p.capitalNamed) {
+        if (s >= 7 && !p.capitalNamed && p.owner === sel) {
           ctx.lineWidth = 3;
           ctx.strokeStyle = 'rgba(0,0,0,0.85)';
           ctx.strokeText(p.name, x, y + r + 3);

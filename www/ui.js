@@ -31,6 +31,9 @@ const ICONS = {
   locate: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
   anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 10.5h8"/><path d="M4.5 13.5c.4 4.2 3.6 7.5 7.5 7.5s7.1-3.3 7.5-7.5"/>',
   ship: '<path d="M3 15h18l-2.5 4.5h-13z"/><path d="M6 15v-4h12v4"/><path d="M10 11V7h4v4"/>',
+  plane: '<path d="M12 2.8c.9 0 1.4 1 1.4 2.6v4.3l7.6 4.5v2l-7.6-2.4v4.4l2.4 1.9V22L12 21l-3.8 1v-1.9l2.4-1.9v-4.4L3 17.2v-2l7.6-4.5V5.4c0-1.6.5-2.6 1.4-2.6z"/>',
+  bomb: '<circle cx="11" cy="14" r="6.5"/><path d="M15.6 9.4l2.2-2.2"/><path d="M18.5 4.5l1 1M20.5 7.5h1M17.5 3v1"/><path d="M8 12.5a3.4 3.4 0 0 1 2.5-2"/>',
+  parachute: '<path d="M3 11a9 9 0 0 1 18 0"/><path d="M3 11c1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0"/><path d="M3 11l8 8M21 11l-8 8M12 11v8"/><rect x="10.5" y="18.5" width="3" height="3" rx="0.8"/>',
 };
 
 export function icon(name, size = 20) {
@@ -44,7 +47,7 @@ const MODES = [
   { id: 'terrain', label: 'Terrain', icon: 'mountain' },
   { id: 'power', label: 'Power', icon: 'bolt' },
 ];
-const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace', 'naval']);
+const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace', 'naval', 'air']);
 
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 export function fmtNum(v) {
@@ -341,6 +344,7 @@ export class UI {
     if (n.overlord >= 0 && g.nations[n.overlord]?.alive) parts.push(`Puppet of ${g.nations[n.overlord].short}`);
     parts.push(n.alliance ? n.alliance.name : 'Non-aligned');
     if (n.blockadeLoss > 0) parts.push('Blockaded');
+    if (n.warDamage > 0.15) parts.push('Bombed');
     const foes = [...n.enemies].map((e) => g.nations[e]).filter((x) => x && x.alive);
     if (foes.length) parts.push(`At war: ${foes.slice(0, 2).map((x) => x.short).join(', ')}${foes.length > 2 ? ` +${foes.length - 2}` : ''}`);
     else parts.push('At peace');
@@ -373,7 +377,9 @@ export class UI {
       <div><span>Gold</span><b>${fmtNum(n.gold)}</b></div>
       <div><span>Oil</span><b>${fmtNum(n.oil)}</b></div>
       <div><span>Ports</span><b>${ports}${n.blockadeLoss > 0 ? ` · blockaded −${Math.round(n.blockadeLoss * 100)}%` : ''}</b></div>
-      <div><span>Navy (docked / at sea)</span><b>${navy.d + navy.b} war · ${navy.t} tr / ${atSea.d + atSea.b} · ${atSea.t}</b></div>`;
+      <div><span>Navy (docked / at sea)</span><b>${navy.d + navy.b} war · ${navy.t} tr / ${atSea.d + atSea.b} · ${atSea.t}</b></div>
+      <div><span>Air force</span><b>${(n.air || {}).f || 0} ftr · ${(n.air || {}).b || 0} bmb · ${(n.air || {}).p || 0} para</b></div>
+      <div><span>Airbases</span><b>${this.game.air ? this.game.air.basesOf(n.id).length : 0}${n.warDamage > 0.02 ? ` · war damage −${Math.round(n.warDamage * 100)}%` : ''}</b></div>`;
     this.$('editor').classList.remove('hidden');
   }
   closeEditor() { this.$('editor').classList.add('hidden'); }

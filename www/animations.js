@@ -1,8 +1,10 @@
 // animations.js
 // Marching frontline chevrons (>>>) built from recent captures, a small effects system
 // (shockwave rings, flashes, smoke, curved trajectories with ship / plane / parachute icons)
-// and the naval drawing kit: ship silhouettes, wakes, anchor port badges, curved dashed
-// sea-invasion routes, pulsing amphibious landing rings and naval battle markers.
+// the naval drawing kit (ship silhouettes, wakes, anchor port badges, curved dashed sea-invasion
+// routes, pulsing amphibious landing rings, naval battle markers) and the air drawing kit
+// (fighter / bomber / transport silhouettes, contrails, flight arcs, airbase badges, scorched
+// craters, target markers, AA sites, paratrooper pocket rings and descending parachutes).
 
 import { GRID_W } from './map.js';
 
@@ -19,7 +21,16 @@ export class Animations {
     this.fronts = new Map();
     this.effects = [];
     this.sprites = new Map();
+    this.puffs = new Map();
     this.t = 0;
+    this.view = null;
+  }
+
+  // Effects for events far outside the current view are skipped: nobody would see them.
+  visible(x, y, margin = 12) {
+    const v = this.view;
+    if (!v) return true;
+    return x > v.x0 - margin && x < v.x1 + margin && y > v.y0 - margin && y < v.y1 + margin;
   }
 
   // --- frontline tracking -----------------------------------------------------
@@ -44,12 +55,15 @@ export class Animations {
 
   // --- generic effects (world coordinates, radius in cells) --------------------
   ring(x, y, o = {}) {
+    if (!this.visible(x, y, 20)) return;
     this.effects.push({ type: 'ring', x, y, color: o.color || [255, 255, 255], radius: o.radius || 10, life: o.life || 1.2, width: o.width || 2.6, age: 0 });
   }
   flash(x, y, o = {}) {
+    if (!this.visible(x, y) || this.effects.length > 600) return;
     this.effects.push({ type: 'flash', x, y, color: o.color || [255, 236, 190], radius: o.radius || 3, life: o.life || 0.45, age: 0 });
   }
   smoke(x, y, o = {}) {
+    if (!this.visible(x, y) || this.effects.length > 450) return;
     const n = o.puffs || 5;
     for (let k = 0; k < n; k++) {
       this.effects.push({
@@ -57,6 +71,17 @@ export class Animations {
         vx: (Math.random() - 0.5) * 0.4 + 0.25, vy: -0.25 - Math.random() * 0.3,
         radius: (o.radius || 1.4) * (0.7 + Math.random() * 0.6), life: (o.life || 4) * (0.7 + Math.random() * 0.6), age: -k * 0.08,
         shade: 40 + Math.random() * 40,
+      });
+    }
+  }
+  // Paratroopers: tiny parachutes drifting down around (x, y). Offsets are in screen px.
+  paradrop(x, y, o = {}) {
+    if (!this.visible(x, y, 20)) return;
+    const n = o.count || 7;
+    for (let k = 0; k < n; k++) {
+      this.effects.push({
+        type: 'para', x, y, ox: (Math.random() - 0.5) * 34, oy: (Math.random() - 0.5) * 18,
+        color: o.color || [235, 235, 225], life: 1.5 + Math.random() * 0.6, age: -k * 0.12, sway: Math.random() * 6.28,
       });
     }
   }
@@ -174,12 +199,31 @@ export class Animations {
     ctx.globalAlpha = 1;
   }
 
+  // Soft round sprites (smoke puffs, flashes) rendered once and reused every frame.
+  puff(key, inner, outer) {
+    let c = this.puffs.get(key);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, inner);
+    if (outer) g.addColorStop(0.4, outer);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    this.puffs.set(key, c);
+    return c;
+  }
+
   renderEffects(ctx, v) {
+    this.view = v;
     if (!this.effects.length) return;
     const dpr = v.dpr, s = v.scale;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const e of this.effects) {
       if (e.age < 0) continue;
+      if (e.type !== 'path' && (e.x < v.x0 - 8 || e.x > v.x1 + 8 || e.y < v.y0 - 8 || e.y > v.y1 + 8)) continue;
       if (e.type === 'ring') {
         const p = clamp(e.age / e.life, 0, 1);
         const [x, y] = v.worldToScreen(e.x, e.y);
@@ -195,26 +239,28 @@ export class Animations {
         const p = clamp(e.age / e.life, 0, 1);
         const [x, y] = v.worldToScreen(e.x, e.y);
         const r = Math.max(5, e.radius * s) * (0.6 + p * 0.8);
-        const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-        gr.addColorStop(0, `rgba(255,252,236,${(1 - p).toFixed(3)})`);
-        gr.addColorStop(0.4, `rgba(${e.color[0]},${e.color[1]},${e.color[2]},${(0.8 * (1 - p)).toFixed(3)})`);
-        gr.addColorStop(1, 'rgba(255,120,40,0)');
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = gr;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        const key = `f${e.color[0]},${e.color[1]},${e.color[2]}`;
+        const spr = this.puff(key, 'rgba(255,252,236,1)', `rgba(${e.color[0]},${e.color[1]},${e.color[2]},0.8)`);
+        ctx.globalAlpha = 1 - p;
+        ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
       } else if (e.type === 'smoke') {
         const p = clamp(e.age / e.life, 0, 1);
         const [x, y] = v.worldToScreen(e.x, e.y);
         const r = Math.max(3, e.radius * s) * (0.6 + p * 1.6);
+        const sh = e.shade < 60 ? 46 : 70;
+        const spr = this.puff(`s${sh}`, `rgba(${sh},${sh},${sh + 4},0.9)`, null);
         ctx.globalAlpha = 0.5 * Math.sin(p * Math.PI) ** 0.7;
-        const sh = e.shade | 0;
-        const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-        gr.addColorStop(0, `rgba(${sh},${sh},${sh + 4},0.9)`);
-        gr.addColorStop(1, `rgba(${sh},${sh},${sh + 4},0)`);
-        ctx.fillStyle = gr;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
       } else if (e.type === 'path') {
         this.drawPath(ctx, v, e);
+      } else if (e.type === 'para') {
+        const p = clamp(e.age / e.life, 0, 1);
+        const [x, y] = v.worldToScreen(e.x, e.y);
+        const k = Math.min(1.25, Math.max(0.75, s / 4));
+        const px = x + e.ox * k + Math.sin(e.sway + e.age * 3) * 3;
+        const py = y + e.oy * k - (1 - p) * 30 * k;
+        ctx.globalAlpha = p > 0.85 ? (1 - p) / 0.15 : 1;
+        drawParachute(ctx, px, py, 7 * k, e.color, p);
       }
     }
     ctx.globalAlpha = 1;
@@ -466,4 +512,225 @@ export function drawBattleMarker(ctx, x, y, time) {
   ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5);
   ctx.stroke();
   ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Air drawing kit
+// ---------------------------------------------------------------------------
+// kind: 'fighter' | 'bomber' | 'transport'. Nose points along +angle.
+export function drawPlane(ctx, kind, x, y, angle, size, color) {
+  const L = size;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  if (kind === 'fighter') {
+    ctx.moveTo(L * 0.55, 0);
+    ctx.lineTo(L * 0.1, L * 0.08); ctx.lineTo(-L * 0.12, L * 0.42); ctx.lineTo(-L * 0.26, L * 0.42);
+    ctx.lineTo(-L * 0.2, L * 0.1); ctx.lineTo(-L * 0.38, L * 0.1); ctx.lineTo(-L * 0.48, L * 0.24);
+    ctx.lineTo(-L * 0.5, 0);
+    ctx.lineTo(-L * 0.48, -L * 0.24); ctx.lineTo(-L * 0.38, -L * 0.1); ctx.lineTo(-L * 0.2, -L * 0.1);
+    ctx.lineTo(-L * 0.26, -L * 0.42); ctx.lineTo(-L * 0.12, -L * 0.42); ctx.lineTo(L * 0.1, -L * 0.08);
+  } else if (kind === 'bomber') {
+    ctx.moveTo(L * 0.52, 0);
+    ctx.quadraticCurveTo(L * 0.46, L * 0.07, L * 0.28, L * 0.07);
+    ctx.lineTo(L * 0.12, L * 0.07); ctx.lineTo(-L * 0.06, L * 0.5); ctx.lineTo(-L * 0.18, L * 0.5);
+    ctx.lineTo(-L * 0.12, L * 0.07); ctx.lineTo(-L * 0.36, L * 0.06); ctx.lineTo(-L * 0.44, L * 0.2);
+    ctx.lineTo(-L * 0.52, L * 0.2); ctx.lineTo(-L * 0.5, 0);
+    ctx.lineTo(-L * 0.52, -L * 0.2); ctx.lineTo(-L * 0.44, -L * 0.2); ctx.lineTo(-L * 0.36, -L * 0.06);
+    ctx.lineTo(-L * 0.12, -L * 0.07); ctx.lineTo(-L * 0.18, -L * 0.5); ctx.lineTo(-L * 0.06, -L * 0.5);
+    ctx.lineTo(L * 0.12, -L * 0.07); ctx.lineTo(L * 0.28, -L * 0.07);
+    ctx.quadraticCurveTo(L * 0.46, -L * 0.07, L * 0.52, 0);
+  } else {
+    ctx.moveTo(L * 0.5, 0);
+    ctx.quadraticCurveTo(L * 0.48, L * 0.1, L * 0.3, L * 0.1);
+    ctx.lineTo(L * 0.14, L * 0.1); ctx.lineTo(L * 0.04, L * 0.5); ctx.lineTo(-L * 0.08, L * 0.5);
+    ctx.lineTo(-L * 0.06, L * 0.1); ctx.lineTo(-L * 0.34, L * 0.08); ctx.lineTo(-L * 0.42, L * 0.24);
+    ctx.lineTo(-L * 0.5, L * 0.24); ctx.lineTo(-L * 0.48, 0);
+    ctx.lineTo(-L * 0.5, -L * 0.24); ctx.lineTo(-L * 0.42, -L * 0.24); ctx.lineTo(-L * 0.34, -L * 0.08);
+    ctx.lineTo(-L * 0.06, -L * 0.1); ctx.lineTo(-L * 0.08, -L * 0.5); ctx.lineTo(L * 0.04, -L * 0.5);
+    ctx.lineTo(L * 0.14, -L * 0.1); ctx.lineTo(L * 0.3, -L * 0.1);
+    ctx.quadraticCurveTo(L * 0.48, -L * 0.1, L * 0.5, 0);
+  }
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(1, size * 0.08);
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  ctx.fillStyle = rgb(lighten(color, 0.12));
+  ctx.fill();
+  ctx.restore();
+}
+
+// Subtle contrail behind a plane: a faint older half and a brighter newer half.
+export function drawContrail(ctx, pts) {
+  if (pts.length < 2) return;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#f4f8fb';
+  const mid = Math.floor(pts.length / 2);
+  const seg = (a, b, alpha, w) => {
+    if (b - a < 1) return;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(pts[a][0], pts[a][1]);
+    for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+    ctx.stroke();
+  };
+  seg(0, mid, 0.14, 0.9);
+  seg(mid, pts.length - 1, 0.36, 1.5);
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+}
+
+// Thin dotted flight arc (bombing runs, paratrooper flights).
+export function drawFlightArc(ctx, pts, color, time) {
+  if (pts.length < 2) return;
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+  };
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  trace();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(6, 10, 16, 0.4)';
+  ctx.stroke();
+  trace();
+  ctx.setLineDash([2, 5]);
+  ctx.lineDashOffset = -time * 0.03;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = rgb(lighten(color, 0.45));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineCap = 'butt';
+}
+
+export function drawTargetMarker(ctx, x, y, time, color) {
+  const p = (time / 1100) % 1;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = rgb(color);
+  ctx.globalAlpha = 0.95;
+  ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y); ctx.lineTo(x - 4, y); ctx.moveTo(x + 4, y); ctx.lineTo(x + 10, y);
+  ctx.moveTo(x, y - 10); ctx.lineTo(x, y - 4); ctx.moveTo(x, y + 4); ctx.lineTo(x, y + 10);
+  ctx.stroke();
+  ctx.globalAlpha = 1 - p;
+  ctx.beginPath(); ctx.arc(x, y, 6 + p * 9, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+// Rounded-square airbase badge with a plane glyph; hp < 1 shows damage.
+export function drawAirbaseBadge(ctx, x, y, r, fill, hp) {
+  ctx.beginPath();
+  ctx.roundRect(x - r, y - r, r * 2, r * 2, r * 0.45);
+  ctx.fillStyle = rgb(fill);
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  drawPlaneGlyph(ctx, x, y, r * 1.35, '#ffffff');
+  if (hp < 0.999) {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = hp < 0.35 ? '#e8584a' : '#e3b04b';
+    ctx.beginPath();
+    ctx.arc(x, y, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.04, hp));
+    ctx.stroke();
+  }
+}
+
+function drawPlaneGlyph(ctx, x, y, s, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-Math.PI / 2);
+  ctx.beginPath();
+  ctx.moveTo(s * 0.45, 0);
+  ctx.lineTo(s * 0.12, s * 0.06); ctx.lineTo(-s * 0.05, s * 0.4); ctx.lineTo(-s * 0.15, s * 0.4);
+  ctx.lineTo(-s * 0.1, s * 0.06); ctx.lineTo(-s * 0.3, s * 0.06); ctx.lineTo(-s * 0.38, s * 0.18);
+  ctx.lineTo(-s * 0.44, s * 0.18); ctx.lineTo(-s * 0.42, 0);
+  ctx.lineTo(-s * 0.44, -s * 0.18); ctx.lineTo(-s * 0.38, -s * 0.18); ctx.lineTo(-s * 0.3, -s * 0.06);
+  ctx.lineTo(-s * 0.1, -s * 0.06); ctx.lineTo(-s * 0.15, -s * 0.4); ctx.lineTo(-s * 0.05, -s * 0.4);
+  ctx.lineTo(s * 0.12, -s * 0.06);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+// Anti-air site: small upward triangle.
+export function drawAAMarker(ctx, x, y, color) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - 5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath();
+  ctx.fillStyle = rgb(color);
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+}
+
+// Scorched crater: dark radial blotch from a cached sprite. fade 0..1.
+let CRATER = null;
+export function drawCrater(ctx, x, y, r, fade) {
+  if (!CRATER) {
+    CRATER = document.createElement('canvas');
+    CRATER.width = CRATER.height = 64;
+    const c = CRATER.getContext('2d');
+    const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(18, 14, 10, 0.88)');
+    g.addColorStop(0.45, 'rgba(44, 32, 22, 0.62)');
+    g.addColorStop(1, 'rgba(44, 32, 22, 0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 64);
+  }
+  ctx.globalAlpha = fade;
+  ctx.drawImage(CRATER, x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+}
+
+// Paratrooper pocket: dashed ring plus a supply arc that drains as supplies run out.
+export function drawPocketRing(ctx, x, y, r, color, supply, time) {
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(6, 10, 16, 0.5)';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.lineDashOffset = -time * 0.01;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = rgb(lighten(color, 0.35));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  const c = supply > 0.5 ? [120, 200, 120] : supply > 0.25 ? [227, 176, 75] : [232, 88, 74];
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = rgb(c);
+  ctx.beginPath();
+  ctx.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, supply));
+  ctx.stroke();
+}
+
+// One parachute: canopy, rigging lines and a tiny trooper. p = descent progress 0..1.
+export function drawParachute(ctx, x, y, size, color, p = 0) {
+  const s = size;
+  const open = Math.min(1, p * 4 + 0.3);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.ellipse(x, y - s * 0.55, s * 0.62 * open, s * 0.42, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fillStyle = rgb(color);
+  ctx.fill();
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.6 * open, y - s * 0.55); ctx.lineTo(x, y + s * 0.25);
+  ctx.moveTo(x + s * 0.6 * open, y - s * 0.55); ctx.lineTo(x, y + s * 0.25);
+  ctx.moveTo(x, y - s * 0.55); ctx.lineTo(x, y + s * 0.25);
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(10, 13, 17, 0.85)';
+  ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + s * 0.38, s * 0.16, 0, Math.PI * 2);
+  ctx.fillStyle = '#1a1f26';
+  ctx.fill();
 }

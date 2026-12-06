@@ -22,9 +22,12 @@
 // Puppets: set nation.overlord = overlordId and call game.requestRepaint().
 // game.coastal (Uint8Array) marks land cells touching water, for ports and beachheads.
 // game.defMod / game.atkMod (Float32Array per cell, default 1) scale land-combat defence of a
-// cell and attack launched from a cell (beachheads, blockades, later air raids).
+// cell and attack launched from a cell. Systems never write them directly: each one takes its
+// own layer with game.addModLayer() -> { def, atk } and calls game.refreshMods(cells) after
+// changing it; the combined value is the product of all layers (beachheads x air raids ...).
 // game.map.addWaterLayer(fn) draws on the ocean underneath the land.
-// Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income) and navy {d, b, t}.
+// Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income), warDamage (0..0.7, cuts
+// income, from strategic bombing), navy {d, b, t} and air {f, b, p}.
 
 import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, loadWorld, MapRenderer } from './map.js';
 import * as N from './nations.js';
@@ -34,7 +37,7 @@ import { UI, addIcon } from './ui.js';
 
 const EXTENSION_MODULES = [
   './combat_naval.js',
-  // './combat_air.js',
+  './combat_air.js',
   // './diplomacy.js',
 ];
 
@@ -103,6 +106,21 @@ function createGame(world, seed) {
     game.land.onOwnerChanged(i);
     game.map.onCellChanged(i, old, nid);
     game.labelsDirty++;
+  };
+
+  game.modLayers = [];
+  game.addModLayer = () => {
+    const layer = { def: new Float32Array(GRID_N).fill(1), atk: new Float32Array(GRID_N).fill(1) };
+    game.modLayers.push(layer);
+    return layer;
+  };
+  game.refreshMods = (cells) => {
+    const layers = game.modLayers, dm = game.defMod, am = game.atkMod;
+    for (const i of cells) {
+      let d = 1, a = 1;
+      for (const l of layers) { d *= l.def[i]; a *= l.atk[i]; }
+      dm[i] = d; am[i] = a;
+    }
   };
 
   game.requestRepaint = (reason) => {
