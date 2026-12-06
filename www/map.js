@@ -270,6 +270,7 @@ export function buildWorld(topo) {
   }
 
   const terrain = buildTerrain(owner);
+  const oil = buildOil(owner);
   const coastal = new Uint8Array(GRID_N);
   for (let i = 0; i < GRID_N; i++) {
     if (owner[i] >= NATION_LIMIT) continue;
@@ -277,7 +278,39 @@ export function buildWorld(topo) {
     if ((x > 0 && owner[i - 1] === WATER) || (x < GRID_W - 1 && owner[i + 1] === WATER) ||
       (i >= GRID_W && owner[i - GRID_W] === WATER) || (i < GRID_N - GRID_W && owner[i + GRID_W] === WATER)) coastal[i] = 1;
   }
-  return { territories, owner, terrain, coastal, landPath };
+  return { territories, owner, terrain, coastal, landPath, oil };
+}
+
+// ---------------------------------------------------------------------------
+// Oil fields (real producing regions). Nations owning these cells earn Oil, which
+// warships and troop transports need.
+// ---------------------------------------------------------------------------
+export const OIL_FIELDS = [
+  [49.5, 25.5, 3.0], [47.6, 30.2, 2.0], [44.4, 35.5, 1.2], [49.0, 31.0, 2.0], [54.0, 23.8, 1.5], [51.2, 25.3, 0.7],
+  [56.5, 21.5, 1.2], [19.5, 29.0, 2.5], [6.0, 31.5, 2.0], [6.5, 5.0, 1.3], [13.0, -8.0, 1.0], [9.8, -1.2, 0.8],
+  [30.0, 9.5, 1.5], [70.0, 61.0, 5.0], [53.0, 54.0, 2.5], [56.0, 66.0, 2.0], [143.0, 51.5, 1.0], [53.0, 46.5, 2.0],
+  [49.8, 40.3, 0.8], [58.0, 39.0, 1.5], [-102.0, 32.0, 2.5], [-94.0, 30.0, 1.5], [-97.0, 35.5, 1.2], [-103.0, 48.0, 1.3],
+  [-150.0, 70.0, 2.0], [-113.0, 56.0, 3.0], [-93.0, 18.5, 1.5], [-71.5, 10.0, 1.3], [-64.0, 8.5, 2.0], [-73.0, 6.0, 1.0],
+  [-77.0, -1.0, 1.0], [-41.0, -22.0, 1.0], [-69.0, -38.5, 1.2], [5.6, 59.5, 1.0], [-2.5, 57.3, 0.8], [26.0, 45.0, 0.6],
+  [125.0, 46.5, 1.5], [85.0, 44.5, 1.5], [101.5, 1.0, 1.5], [117.0, -1.0, 1.2], [114.5, 4.6, 0.5], [94.5, 27.0, 0.7],
+  [72.0, 22.5, 0.8], [116.0, -21.0, 1.0], [29.5, 28.8, 0.8],
+];
+
+function buildOil(owner) {
+  const oil = new Uint8Array(GRID_N);
+  for (const [lon, lat, r] of OIL_FIELDS) {
+    const [x0, y0] = project(lon - r, lat + r);
+    const [x1, y1] = project(lon + r, lat - r);
+    for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(GRID_H - 1, Math.ceil(y1)); y++) {
+      for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(GRID_W - 1, Math.ceil(x1)); x++) {
+        const i = y * GRID_W + x;
+        if (owner[i] >= NATION_LIMIT) continue;
+        const [clon, clat] = unproject(x + 0.5, y + 0.5);
+        if (((clon - lon) / r) ** 2 + ((clat - lat) / r) ** 2 <= 1) oil[i] = 1;
+      }
+    }
+  }
+  return oil;
 }
 
 // ---------------------------------------------------------------------------
@@ -507,6 +540,7 @@ export class MapRenderer {
     this.measureCtx = document.createElement('canvas').getContext('2d');
     this.textAspect = new Map();
     this.layers = [];
+    this.waterLayers = [];
 
     this.buildOcean();
   }
@@ -598,6 +632,8 @@ export class MapRenderer {
       c = lead.alliance ? mix(lead.alliance.color, n.color, 0.14) : mix(MODE_NEUTRAL, n.color, 0.16);
     } else if (this.mode === 'power') {
       c = ramp(POWER_RAMP, Math.log10(n.manpower + 10) / 6.3);
+    } else if (this.mode === 'naval') {
+      c = mix(c, [58, 66, 78], 0.58);
     }
     if (n.id === this.selected) c = mix(c, [255, 255, 255], 0.2);
     return c;
@@ -983,6 +1019,7 @@ export class MapRenderer {
     ctx.clip();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.ocean, 0, 0, GRID_W, GRID_H);
+    for (const fn of this.waterLayers) { fn(ctx, v); this.applyWorldTransform(ctx); }
 
     ctx.save();
     ctx.clip(this.landPath, 'evenodd');
@@ -1023,5 +1060,10 @@ export class MapRenderer {
   addLayer(z, render) {
     this.layers.push({ z, render });
     this.layers.sort((a, b) => a.z - b.z);
+  }
+
+  // Drawn on the ocean, underneath the land (used by the Naval Control map mode).
+  addWaterLayer(render) {
+    this.waterLayers.push(render);
   }
 }

@@ -1,7 +1,8 @@
 // animations.js
-// Marching frontline chevrons (>>>) built from recent captures, plus a small effects system
+// Marching frontline chevrons (>>>) built from recent captures, a small effects system
 // (shockwave rings, flashes, smoke, curved trajectories with ship / plane / parachute icons)
-// that the land, naval and air modules share.
+// and the naval drawing kit: ship silhouettes, wakes, anchor port badges, curved dashed
+// sea-invasion routes, pulsing amphibious landing rings and naval battle markers.
 
 import { GRID_W } from './map.js';
 
@@ -290,4 +291,179 @@ export function drawIcon(ctx, kind, x, y, angle, size, color) {
   ctx.stroke();
   ctx.fill();
   ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Naval drawing kit (screen coordinates, CSS px; caller sets ctx to setTransform(dpr...))
+// ---------------------------------------------------------------------------
+function rgb(c, a = 1) { return a >= 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
+export function lighten(c, k) { return [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k]; }
+export function darken(c, k) { return [c[0] * (1 - k), c[1] * (1 - k), c[2] * (1 - k)]; }
+
+// kind: 'destroyer' | 'battleship' | 'transport'. The bow points along +angle.
+export function drawShip(ctx, kind, x, y, angle, size, color) {
+  const L = size, Wd = size * (kind === 'battleship' ? 0.36 : kind === 'transport' ? 0.42 : 0.27);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  if (kind === 'transport') {
+    ctx.moveTo(L * 0.5, 0); ctx.lineTo(L * 0.34, Wd / 2); ctx.lineTo(-L * 0.5, Wd / 2);
+    ctx.lineTo(-L * 0.5, -Wd / 2); ctx.lineTo(L * 0.34, -Wd / 2);
+  } else {
+    ctx.moveTo(L * 0.52, 0); ctx.lineTo(L * 0.22, Wd / 2); ctx.lineTo(-L * 0.46, Wd * 0.42);
+    ctx.lineTo(-L * 0.5, 0); ctx.lineTo(-L * 0.46, -Wd * 0.42); ctx.lineTo(L * 0.22, -Wd / 2);
+  }
+  ctx.closePath();
+  ctx.fillStyle = rgb(color);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(1, size * 0.1);
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  ctx.fill();
+  ctx.fillStyle = rgb(lighten(color, 0.45));
+  if (kind === 'transport') {
+    for (let k = 0; k < 3; k++) ctx.fillRect(-L * 0.36 + k * L * 0.2, -Wd * 0.28, L * 0.15, Wd * 0.56);
+  } else if (kind === 'battleship') {
+    ctx.beginPath(); ctx.arc(L * 0.2, 0, Wd * 0.22, 0, Math.PI * 2); ctx.arc(-L * 0.24, 0, Wd * 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(-L * 0.06, -Wd * 0.16, L * 0.14, Wd * 0.32);
+  } else {
+    ctx.fillRect(-L * 0.06, -Wd * 0.2, L * 0.18, Wd * 0.4);
+  }
+  ctx.restore();
+}
+
+// Anchor badge for a port. ring: optional colour for a blockade ring.
+export function drawAnchorBadge(ctx, x, y, r, fill, blockaded, time) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = rgb(fill);
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  const k = r / 7;
+  ctx.beginPath();
+  ctx.arc(x, y - 3.4 * k, 1.3 * k, 0, Math.PI * 2);
+  ctx.moveTo(x, y - 2.1 * k); ctx.lineTo(x, y + 4 * k);
+  ctx.moveTo(x - 2.4 * k, y - 0.6 * k); ctx.lineTo(x + 2.4 * k, y - 0.6 * k);
+  ctx.moveTo(x - 3.8 * k, y + 1.2 * k);
+  ctx.quadraticCurveTo(x - 3.2 * k, y + 4.2 * k, x, y + 4 * k);
+  ctx.quadraticCurveTo(x + 3.2 * k, y + 4.2 * k, x + 3.8 * k, y + 1.2 * k);
+  ctx.lineWidth = Math.max(1.1, 1.4 * k);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  if (blockaded) {
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.lineDashOffset = -time * 0.012;
+    ctx.lineWidth = 1.75;
+    ctx.strokeStyle = '#e8584a';
+    ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Fading white trail behind a ship. pts: screen points, oldest first, last = ship.
+export function drawWake(ctx, pts) {
+  if (pts.length < 2) return;
+  ctx.lineCap = 'round';
+  for (let k = 1; k < pts.length; k++) {
+    const t = k / pts.length;
+    ctx.globalAlpha = t * 0.55;
+    ctx.lineWidth = 0.6 + t * 1.6;
+    ctx.strokeStyle = '#e8f1f8';
+    ctx.beginPath();
+    ctx.moveTo(pts[k - 1][0], pts[k - 1][1]);
+    ctx.lineTo(pts[k][0], pts[k][1]);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+}
+
+// Curved dashed invasion route with marching dashes and an arrowhead at the beach.
+export function drawRoute(ctx, pts, color, time, opts = {}) {
+  if (pts.length < 2) return;
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let k = 1; k < pts.length - 1; k++) {
+      const mx = (pts[k][0] + pts[k + 1][0]) / 2, my = (pts[k][1] + pts[k + 1][1]) / 2;
+      ctx.quadraticCurveTo(pts[k][0], pts[k][1], mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last[0], last[1]);
+  };
+  const w = opts.width || 1.9;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  trace();
+  ctx.lineWidth = w + 2.2;
+  ctx.strokeStyle = 'rgba(6, 10, 16, 0.55)';
+  ctx.stroke();
+  trace();
+  ctx.setLineDash([7, 6]);
+  ctx.lineDashOffset = -time * 0.024;
+  ctx.lineWidth = w;
+  ctx.strokeStyle = rgb(lighten(color, 0.35));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineCap = 'butt';
+  if (opts.arrow !== false) {
+    const a = pts[pts.length - 2], b = pts[pts.length - 1];
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    ctx.save();
+    ctx.translate(b[0], b[1]);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(2, 0); ctx.lineTo(-7, -5); ctx.lineTo(-5, 0); ctx.lineTo(-7, 5); ctx.closePath();
+    ctx.fillStyle = rgb(lighten(color, 0.35));
+    ctx.strokeStyle = '#0a0d11';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// Pulsing amphibious landing rings (two expanding rings + a solid core).
+export function drawLandingRings(ctx, x, y, time, color, size = 1, strength = 1) {
+  const c = lighten(color, 0.3);
+  for (let k = 0; k < 2; k++) {
+    const p = ((time / 1500) + k * 0.5) % 1;
+    const r = (6 + p * 20) * size;
+    ctx.globalAlpha = (1 - p) * strength;
+    ctx.lineWidth = 3.4 * (1 - p) + 1;
+    ctx.strokeStyle = 'rgba(6, 10, 16, 0.6)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 2.4 * (1 - p) + 0.9;
+    ctx.strokeStyle = rgb(c);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = strength;
+  ctx.beginPath(); ctx.arc(x, y, 3.6 * size, 0, Math.PI * 2);
+  ctx.fillStyle = rgb(c);
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#0a0d11';
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+// Naval battle marker: crossed strokes inside a flickering ring.
+export function drawBattleMarker(ctx, x, y, time) {
+  const f = 0.6 + 0.4 * Math.sin(time / 90);
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 1.75;
+  ctx.strokeStyle = `rgba(240, 120, 70, ${f.toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#f6e7c8';
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5);
+  ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
 }

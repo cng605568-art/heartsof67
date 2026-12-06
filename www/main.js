@@ -12,6 +12,7 @@
 //     z: 45                           < 50 draws under country labels, >= 50 above
 //     tools: [ { id, label, icon, hint, needsSelection, onTap(cell, info), onDrag(cell) } ]
 //     icons: { name: '<path .../>' }  extra 24x24 stroke icons for the tools
+//     mapModes: [ { id, label, icon } ]   extra map modes for the Map Modes popover
 //   }
 // Useful game APIs: game.setOwner(cell, nationId, fromCell), game.declareWar(a, b, reason),
 // game.makePeace(a, b, kind), game.log(text, type, ids), game.fx.trajectory/explosion/ring/smoke,
@@ -20,6 +21,10 @@
 // 'peaceDeal', 'capitalCaptured' (return true when handled, e.g. to create a puppet), 'think'.
 // Puppets: set nation.overlord = overlordId and call game.requestRepaint().
 // game.coastal (Uint8Array) marks land cells touching water, for ports and beachheads.
+// game.defMod / game.atkMod (Float32Array per cell, default 1) scale land-combat defence of a
+// cell and attack launched from a cell (beachheads, blockades, later air raids).
+// game.map.addWaterLayer(fn) draws on the ocean underneath the land.
+// Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income) and navy {d, b, t}.
 
 import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, loadWorld, MapRenderer } from './map.js';
 import * as N from './nations.js';
@@ -28,7 +33,7 @@ import { Animations } from './animations.js';
 import { UI, addIcon } from './ui.js';
 
 const EXTENSION_MODULES = [
-  // './combat_naval.js',
+  './combat_naval.js',
   // './combat_air.js',
   // './diplomacy.js',
 ];
@@ -52,6 +57,9 @@ function createGame(world, seed) {
     origin: new Uint16Array(world.owner),
     terrain: world.terrain,
     coastal: world.coastal,
+    oil: world.oil,
+    defMod: new Float32Array(GRID_N).fill(1),
+    atkMod: new Float32Array(GRID_N).fill(1),
     nations: [], alliances: [], allianceSeq: 0,
     wars: new Map(), truces: new Map(), history: [],
     day: 0, speed: 1, paused: true, seed, rng: mulberry32(seed),
@@ -76,10 +84,12 @@ function createGame(world, seed) {
     if (old === nid) return;
     owner[i] = nid;
     const org = origin[i];
+    const oilCell = game.oil[i];
     if (old < NATION_LIMIT) {
       const o = nations[old];
       o.cells--;
       if (org === old) o.coreCells--;
+      if (oilCell) o.oilCells--;
       if (!game.scriptedTransfer && i === o.capital) game.pendingCapital.push([old, nid]);
       if (o.cells <= 0) game.pendingDeath.push([old, nid]);
     }
@@ -87,6 +97,7 @@ function createGame(world, seed) {
       const n = nations[nid];
       n.cells++;
       if (org === nid) n.coreCells++;
+      if (oilCell) n.oilCells++;
       if (n.cells > n.peakCells) n.peakCells = n.cells;
     }
     game.land.onOwnerChanged(i);
@@ -119,6 +130,7 @@ function createGame(world, seed) {
     sys.init?.(game);
     if (sys.render) game.map.addLayer(sys.z ?? 45, (ctx, view) => sys.render(ctx, view, game));
     if (sys.tools) for (const t of sys.tools) game.ui.registerTool(t);
+    if (sys.mapModes) for (const m of sys.mapModes) game.ui.registerMode(m);
   };
   return game;
 }

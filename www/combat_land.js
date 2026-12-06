@@ -125,12 +125,14 @@ export class LandCombat {
 
   resolve(c, t, a, b, d) {
     const g = this.game;
-    const { nations, terrain, origin, rng } = g;
+    const { nations, terrain, origin, rng, defMod, atkMod } = g;
     const na = nations[a], nb = nations[b];
     const ter = TERRAIN[terrain[t]];
-    const da = na.manpower / (na.front + (na.garrison || 0) + 10);
+    // atkMod / defMod are per-cell multipliers written by other systems, e.g. amphibious
+    // beachheads (bonus for the invader) and naval blockades (weaker coastal defence).
+    const da = (na.manpower / (na.front + (na.garrison || 0) + 10)) * atkMod[c];
     const db = nb.manpower / (nb.front + (nb.garrison || 0) + 10);
-    let defMul = ter.def;
+    let defMul = ter.def * defMod[t];
     if (origin[t] === b) defMul *= 1.35;
     if (nb.capital >= 0) {
       const cx = nb.capital % GRID_W, cy = (nb.capital / GRID_W) | 0;

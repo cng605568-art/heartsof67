@@ -387,6 +387,7 @@ export function newNation(game, props) {
     alive: true, isRebel: !!props.isRebel, founded: game.day,
     strength: 1, aggression: props.aggression ?? 0.2 + game.rng() * 0.6,
     manpower: 0, maxManpower: 1, stability: 72,
+    gold: props.gold ?? 0, oil: props.oil ?? 0, oilCells: 0, blockadeLoss: 0, navy: { d: 0, b: 0, t: 0 },
     alliance: null, overlord: -1,
     enemies: new Set(), neighbors: new Map(), front: 0,
     nextThink: game.day + game.rng() * THINK_DAYS, capitalLostDay: -99999, warCooldown: game.day + 30 + game.rng() * 240,
@@ -396,7 +397,17 @@ export function newNation(game, props) {
   return n;
 }
 
-function coreOf(n) { return Math.min(n.cells, n.coreCells + (n.isRebel || !n.territory ? n.foundCells : 0)); }
+export function coreOf(n) { return Math.min(n.cells, n.coreCells + (n.isRebel || !n.territory ? n.foundCells : 0)); }
+
+// Gold pays for ports and ships; Oil (from oil fields, plus a trickle everywhere) fuels them.
+// A naval blockade cuts both.
+function updateEconomy(n, days) {
+  const core = coreOf(n);
+  const goldInc = (core * 0.06 + (n.cells - core) * 0.03) * (0.6 + n.stability / 250) * (1 - n.blockadeLoss);
+  n.gold = Math.min(n.gold + goldInc * days, 4000 + n.cells * 12);
+  const oilInc = (n.oilCells * 1.1 + n.cells * 0.006) * (1 - n.blockadeLoss * 0.8);
+  n.oil = Math.min(n.oil + oilInc * days, 1500 + n.oilCells * 30);
+}
 
 export function recomputeMax(n) {
   const core = coreOf(n);
@@ -431,17 +442,20 @@ export function createNations(game, world) {
     recomputeMax(n);
     n.manpower = n.maxManpower * (0.8 + game.rng() * 0.2);
     n.peakCells = n.cells;
+    n.gold = 100 + n.cells * 1.5;
+    n.oil = 30 + n.oilCells * 10;
   }
 }
 
 export function recount(game) {
-  for (const n of game.nations) { n.cells = 0; n.coreCells = 0; }
-  const { owner, origin, nations } = game;
+  for (const n of game.nations) { n.cells = 0; n.coreCells = 0; n.oilCells = 0; }
+  const { owner, origin, nations, oil } = game;
   for (let i = 0; i < GRID_N; i++) {
     const o = owner[i];
     if (o >= NATION_LIMIT) continue;
     nations[o].cells++;
     if (origin[i] === o) nations[o].coreCells++;
+    if (oil && oil[i]) nations[o].oilCells++;
   }
 }
 
@@ -565,7 +579,7 @@ export function declareWar(game, a, b, reason = 'border', leader = null) {
   na.enemies.add(b); nb.enemies.add(a);
   game.truces.delete(key);
   if (leader === null) {
-    const verb = reason === 'god' ? 'is ordered to declare war on' : reason === 'revolt' ? 'fights for independence from' : 'declares war on';
+    const verb = reason === 'god' ? 'is ordered to declare war on' : reason === 'naval' ? 'opens an overseas war against' : reason === 'revolt' ? 'fights for independence from' : 'declares war on';
     if (reason !== 'revolt' && reason !== 'silent') log(game, `${na.name} ${verb} ${nb.name}`, 'war', [a, b]);
     callAllies(game, war);
   } else if (reason === 'alliance') {
@@ -861,6 +875,7 @@ function reviveNation(game, t) {
   t.stability = 64; t.strength = 1; t.capitalLostDay = -99999;
   t.annexLogged = false; t.lastCaptor = -1;
   t.founded = game.day; t.nextThink = game.day + THINK_DAYS;
+  t.gold = 150; t.oil = 20; t.blockadeLoss = 0; t.navy = { d: 0, b: 0, t: 0 };
 }
 
 export function liberate(game, parent, territoryId, opts = {}) {
@@ -957,6 +972,8 @@ export function civilWar(game, n, opts = {}) {
   n.manpower *= 1 - frac * 0.75;
   n.stability = Math.min(90, n.stability + 20);
   r.stability = 60;
+  r.gold = n.gold * frac; n.gold -= r.gold;
+  r.oil = n.oil * frac; n.oil -= r.oil;
   r.peakCells = r.cells;
   if (!opts.quiet) log(game, `Civil war in ${n.name}! The ${r.name} rises against the government`, 'revolt', [r.id, n.id]);
   declareWar(game, r.id, n.id, 'revolt');
@@ -1064,6 +1081,7 @@ function killNation(game, id, killerId) {
   n.capital = -1;
   n.label = null;
   n.manpower = 0;
+  n.gold = 0; n.oil = 0; n.blockadeLoss = 0; n.navy = { d: 0, b: 0, t: 0 };
   if (!n.annexLogged) log(game, killer ? `${n.name} has been conquered by ${killer.name}` : `${n.name} has ceased to exist`, 'annex', killer ? [killer.id, id] : [id]);
   game.emit('nationDied', { nation: n, killer });
   game.labelsDirty = 999;
@@ -1129,6 +1147,7 @@ export function spawnNation(game, cell, opts = {}) {
   recomputeMax(n);
   n.manpower = n.maxManpower * 1.4;
   n.peakCells = n.cells;
+  n.gold = 400; n.oil = 60;
   log(game, `${n.name} emerges from the chaos`, 'spawn', [n.id]);
   for (const p of prev) {
     const pn = game.nations[p];
@@ -1151,6 +1170,7 @@ export function updateNations(game, days) {
     const regen = n.maxManpower * 0.0065 * days * (n.enemies.size ? 0.8 : 1.1);
     if (n.manpower < n.maxManpower) n.manpower = Math.min(n.maxManpower, n.manpower + regen);
     else n.manpower -= (n.manpower - n.maxManpower) * Math.min(1, 0.03 * days);
+    updateEconomy(n, days);
   }
   game.warEvalTimer -= days;
   if (game.warEvalTimer <= 0) { game.warEvalTimer = 4; evaluateWars(game); }

@@ -29,6 +29,8 @@ const ICONS = {
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/>',
   peaceAll: '<path d="M4 12h16"/><path d="M12 4v16"/><circle cx="12" cy="12" r="8.5"/>',
   locate: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+  anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 10.5h8"/><path d="M4.5 13.5c.4 4.2 3.6 7.5 7.5 7.5s7.1-3.3 7.5-7.5"/>',
+  ship: '<path d="M3 15h18l-2.5 4.5h-13z"/><path d="M6 15v-4h12v4"/><path d="M10 11V7h4v4"/>',
 };
 
 export function icon(name, size = 20) {
@@ -42,7 +44,7 @@ const MODES = [
   { id: 'terrain', label: 'Terrain', icon: 'mountain' },
   { id: 'power', label: 'Power', icon: 'bolt' },
 ];
-const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace']);
+const TICKER_TYPES = new Set(['war', 'alliance', 'revolt', 'collapse', 'annex', 'spawn', 'peace', 'naval']);
 
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 export function fmtNum(v) {
@@ -172,7 +174,12 @@ export class UI {
     tool.onTap?.(cell, { sx, sy, owner: cell >= 0 ? this.game.owner[cell] : -1 });
   }
 
-  // --- tools ------------------------------------------------------------------
+  // --- map modes & tools -------------------------------------------------------
+  registerMode(m) {
+    if (!MODES.some((x) => x.id === m.id)) MODES.push(m);
+    this.renderModes();
+  }
+
   registerTool(t) {
     this.tools.set(t.id, t);
     this.renderToolGrid();
@@ -333,6 +340,7 @@ export class UI {
     const parts = [];
     if (n.overlord >= 0 && g.nations[n.overlord]?.alive) parts.push(`Puppet of ${g.nations[n.overlord].short}`);
     parts.push(n.alliance ? n.alliance.name : 'Non-aligned');
+    if (n.blockadeLoss > 0) parts.push('Blockaded');
     const foes = [...n.enemies].map((e) => g.nations[e]).filter((x) => x && x.alive);
     if (foes.length) parts.push(`At war: ${foes.slice(0, 2).map((x) => x.short).join(', ')}${foes.length > 2 ? ` +${foes.length - 2}` : ''}`);
     else parts.push('At peace');
@@ -353,11 +361,19 @@ export class UI {
     this.$('ed-aggr').value = n.aggression;
     this.$('ed-aggr-val').textContent = `${Math.round(n.aggression * 100)}%`;
     this.$('ed-color').value = rgbToHex(n.color);
+    const naval = this.game.naval;
+    const navy = n.navy || { d: 0, b: 0, t: 0 };
+    const atSea = naval ? naval.shipsAtSea(n.id) : { d: 0, b: 0, t: 0 };
+    const ports = naval ? naval.portsOf(n.id).length : 0;
     this.$('ed-stats').innerHTML = `
       <div><span>Stability</span><b>${Math.round(n.stability)}%</b></div>
       <div><span>Army</span><b>${fmtNum(n.manpower)} / ${fmtNum(n.maxManpower)}</b></div>
       <div><span>Territory</span><b>${n.cells} cells</b></div>
-      <div><span>Capital</span><b>${esc(n.capitalName || 'Provisional')}</b></div>`;
+      <div><span>Capital</span><b>${esc(n.capitalName || 'Provisional')}</b></div>
+      <div><span>Gold</span><b>${fmtNum(n.gold)}</b></div>
+      <div><span>Oil</span><b>${fmtNum(n.oil)}</b></div>
+      <div><span>Ports</span><b>${ports}${n.blockadeLoss > 0 ? ` · blockaded −${Math.round(n.blockadeLoss * 100)}%` : ''}</b></div>
+      <div><span>Navy (docked / at sea)</span><b>${navy.d + navy.b} war · ${navy.t} tr / ${atSea.d + atSea.b} · ${atSea.t}</b></div>`;
     this.$('editor').classList.remove('hidden');
   }
   closeEditor() { this.$('editor').classList.add('hidden'); }
