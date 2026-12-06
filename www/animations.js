@@ -1,5 +1,7 @@
 // animations.js
-// Marching frontline chevrons (>>>) built from recent captures, a small effects system
+// Smooth vector frontlines between warring nations (traced from the pixel borders, chained and
+// smoothed into sub-pixel curves) with crisp marching chevrons (>>>) pushing perpendicular to
+// the front in the direction of the advance, a small effects system
 // (shockwave rings, flashes, smoke, curved trajectories with ship / plane / parachute icons)
 // the naval drawing kit (ship silhouettes, wakes, anchor port badges, curved dashed sea-invasion
 // routes, pulsing amphibious landing rings, naval battle markers) and the air drawing kit
@@ -8,11 +10,20 @@
 // tech-era silhouettes (ironclads, carriers, biplanes, stealth jets) and the nuclear kit
 // (ICBM, mushroom cloud, fallout crater).
 
-import { GRID_W } from './map.js';
+import { GRID_W, GRID_H, GRID_N, NATION_LIMIT } from './map.js';
 
 const BUCKET = 6;
 const BW = Math.ceil(GRID_W / BUCKET);
-const CLUSTER_PX = 46;
+
+// Frontline tracing
+const VW = GRID_W + 1;                 // vertex grid (cell corners)
+const VN = VW * (GRID_H + 1);
+const MAX_EDGES = 90000;
+const TRACE_EVERY = 0.26;              // seconds of real time between re-traces
+const SMOOTH_R = 3;                    // moving-average half window (vertices)
+const MIN_CHAIN_EDGES = 3;
+const PUSH_MIN = 1.1;                  // recent-capture heat needed before chevrons march
+const MAX_CHEVRON_GROUPS = 180;
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function easeOut(t) { return 1 - (1 - t) * (1 - t); }
@@ -26,6 +37,9 @@ export class Animations {
     this.puffs = new Map();
     this.t = 0;
     this.view = null;
+    // Traced frontlines: chains of smoothed points per warring pair, plus one combined path.
+    this.lines = { chains: [], path: null, timer: TRACE_EVERY, wars: -1 };
+    this.trace = null;
   }
 
   // Effects for events far outside the current view are skipped: nobody would see them.
@@ -115,6 +129,14 @@ export class Animations {
         if (f.heat < 0.35) this.fronts.delete(key);
       }
     }
+    const L = this.lines;
+    L.timer += dt;
+    const wars = this.game.wars.size;
+    if (L.timer >= TRACE_EVERY || wars !== L.wars) {
+      L.timer = 0;
+      L.wars = wars;
+      this.traceFronts();
+    }
     const fx = this.effects;
     for (let i = fx.length - 1; i >= 0; i--) {
       const e = fx[i];
@@ -160,44 +182,227 @@ export class Animations {
     return s;
   }
 
-  renderFronts(ctx, v) {
-    const g = this.game, nations = g.nations;
-    const clusters = new Map();
-    const pad = 40;
+  // --- frontline tracing ----------------------------------------------------------
+  // Every border edge between two nations at war becomes a directed edge on the cell-corner
+  // grid (the lower nation id always on the left), edges are chained into polylines per
+  // warring pair, smoothed with a moving average (staircases turn into clean diagonals and
+  // round curves) and stored both as one combined Path2D and as sampled chains for chevrons.
+  traceFronts() {
+    const g = this.game, land = g.land;
+    const L = this.lines;
+    if (!land || g.wars.size === 0) { L.chains = []; L.path = null; return; }
+    if (!this.trace) {
+      this.trace = {
+        headOut: new Int32Array(VN), stampOut: new Uint32Array(VN), headIn: new Int32Array(VN), stampIn: new Uint32Array(VN),
+        from: new Int32Array(MAX_EDGES), to: new Int32Array(MAX_EDGES), pair: new Int32Array(MAX_EDGES),
+        nextOut: new Int32Array(MAX_EDGES), nextIn: new Int32Array(MAX_EDGES), used: new Uint8Array(MAX_EDGES), epoch: 0,
+      };
+    }
+    const T = this.trace;
+    T.epoch++;
+    if (T.epoch > 0xfffffff0) { T.stampOut.fill(0); T.stampIn.fill(0); T.epoch = 1; }
+    const ep = T.epoch;
+    const { headOut, stampOut, headIn, stampIn, from, to, pair, nextOut, nextIn, used } = T;
+    const owner = g.owner, nations = g.nations, list = land.list, cnt = land.count;
+    const pairIds = new Map(), pairs = [];
+    let E = 0;
+    const pairOf = (lo, hi) => {
+      const key = lo * 65536 + hi;
+      let id = pairIds.get(key);
+      if (id === undefined) { id = pairs.length; pairIds.set(key, id); pairs.push([lo, hi]); }
+      return id;
+    };
+    const add = (v0, v1, pi) => {
+      if (E >= MAX_EDGES) return;
+      from[E] = v0; to[E] = v1; pair[E] = pi; used[E] = 0;
+      if (stampOut[v0] !== ep) { stampOut[v0] = ep; headOut[v0] = -1; }
+      nextOut[E] = headOut[v0]; headOut[v0] = E;
+      if (stampIn[v1] !== ep) { stampIn[v1] = ep; headIn[v1] = -1; }
+      nextIn[E] = headIn[v1]; headIn[v1] = E;
+      E++;
+    };
+    for (let k = 0; k < cnt; k++) {
+      const i = list[k];
+      const a = owner[i];
+      const na = nations[a];
+      if (na.enemies.size === 0) continue;
+      const x = i % GRID_W, y = (i / GRID_W) | 0;
+      if (x < GRID_W - 1) {
+        const b = owner[i + 1];
+        if (b !== a && b < NATION_LIMIT && na.enemies.has(b)) {
+          const lo = a < b ? a : b, pi = pairOf(lo, a < b ? b : a);
+          const P = y * VW + x + 1, Q = (y + 1) * VW + x + 1;
+          if (lo === a) add(P, Q, pi); else add(Q, P, pi);
+        }
+      }
+      if (i + GRID_W < GRID_N) {
+        const b = owner[i + GRID_W];
+        if (b !== a && b < NATION_LIMIT && na.enemies.has(b)) {
+          const lo = a < b ? a : b, pi = pairOf(lo, a < b ? b : a);
+          const P = (y + 1) * VW + x, Q = (y + 1) * VW + x + 1;
+          if (lo === b) add(P, Q, pi); else add(Q, P, pi);
+        }
+      }
+    }
+    const hasPred = (e) => {
+      const v = from[e];
+      if (stampIn[v] !== ep) return false;
+      for (let f = headIn[v]; f >= 0; f = nextIn[f]) if (f !== e && pair[f] === pair[e]) return true;
+      return false;
+    };
+    const nextOf = (e) => {
+      const v = to[e];
+      if (stampOut[v] !== ep) return -1;
+      for (let f = headOut[v]; f >= 0; f = nextOut[f]) if (!used[f] && pair[f] === pair[e]) return f;
+      return -1;
+    };
+    const chains = [];
+    const path = new Path2D();
+    const walk = (e0) => {
+      const pts = [from[e0] % VW, (from[e0] / VW) | 0];
+      let e = e0, edges = 0;
+      while (e >= 0) {
+        used[e] = 1; edges++;
+        pts.push(to[e] % VW, (to[e] / VW) | 0);
+        e = nextOf(e);
+      }
+      if (edges < MIN_CHAIN_EDGES) return;
+      const [lo, hi] = pairs[pair[e0]];
+      const ch = this.buildChain(pts, lo, hi, path);
+      if (ch) chains.push(ch);
+    };
+    for (let e = 0; e < E; e++) if (!used[e] && !hasPred(e)) walk(e);
+    for (let e = 0; e < E; e++) if (!used[e]) walk(e);
+    L.chains = chains;
+    L.path = chains.length ? path : null;
+    // Forget push memory for fronts that no longer exist.
     for (const [key, f] of this.fronts) {
       const na = nations[f.a];
-      if (!na || !na.alive || !na.enemies.has(f.b)) { this.fronts.delete(key); continue; }
-      const [sx, sy] = v.worldToScreen(f.x, f.y);
-      if (sx < -pad || sy < -pad || sx > v.vw + pad || sy > v.vh + pad) continue;
-      const ck = (((sx + pad) / CLUSTER_PX) | 0) * 512 + (((sy + pad) / CLUSTER_PX) | 0) + f.a * 262144;
-      let c = clusters.get(ck);
-      if (!c) { c = { sx: 0, sy: 0, w: 0, dx: 0, dy: 0, seed: f.seed }; clusters.set(ck, c); }
-      c.sx += sx * f.heat; c.sy += sy * f.heat; c.w += f.heat;
-      c.dx += f.dx; c.dy += f.dy;
+      if (!na || !na.alive || !na.enemies.has(f.b)) this.fronts.delete(key);
     }
-    if (!clusters.size) return;
-    const size = Math.round(clamp(v.scale * 2.4, 11, 22));
-    const spr = this.chevronSprite(size, v.dpr);
-    const dpr = v.dpr;
-    const t = this.t;
-    for (const c of clusters.values()) {
-      if (c.w < 1.4) continue;
-      const len = Math.hypot(c.dx, c.dy);
-      if (len < 1 || len < c.w * 0.22) continue;
-      const ux = c.dx / len, uy = c.dy / len;
-      const px = c.sx / c.w, py = c.sy / c.w;
-      const intensity = Math.min(1, c.w / 7);
-      const rows = c.w > 10 ? 2 : 1;
-      for (let row = 0; row < rows; row++) {
-        const off = (row - (rows - 1) / 2) * size * 0.95;
-        const bx = px - uy * off + ux * size * 0.35, by = py + ux * off + uy * size * 0.35;
+  }
+
+  buildChain(pts, lo, hi, path) {
+    const n = pts.length / 2;
+    const closed = n > 3 && pts[0] === pts[pts.length - 2] && pts[1] === pts[pts.length - 1];
+    const m = closed ? n - 1 : n;
+    const sx = new Float32Array(n), sy = new Float32Array(n);
+    for (let i = 0; i < m; i++) {
+      const r = closed ? SMOOTH_R : Math.min(SMOOTH_R, i, m - 1 - i);
+      let ax = 0, ay = 0, c = 0;
+      for (let j = -r; j <= r; j++) {
+        const k = closed ? (i + j + m) % m : i + j;
+        ax += pts[k * 2]; ay += pts[k * 2 + 1]; c++;
+      }
+      sx[i] = ax / c; sy[i] = ay / c;
+    }
+    if (closed) { sx[n - 1] = sx[0]; sy[n - 1] = sy[0]; }
+    // Keep every second point: the curve stays smooth and the path stays light.
+    const keep = [];
+    for (let i = 0; i < n; i += 2) keep.push(i);
+    if (keep[keep.length - 1] !== n - 1) keep.push(n - 1);
+    const q = keep.length;
+    if (q < 2) return null;
+    const xs = new Float32Array(q), ys = new Float32Array(q), cum = new Float32Array(q);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let k = 0; k < q; k++) {
+      const x = sx[keep[k]], y = sy[keep[k]];
+      xs[k] = x; ys[k] = y;
+      if (k) cum[k] = cum[k - 1] + Math.hypot(x - xs[k - 1], y - ys[k - 1]);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    path.moveTo(xs[0], ys[0]);
+    if (q === 2) path.lineTo(xs[1], ys[1]);
+    else {
+      for (let k = 1; k < q - 1; k++) path.quadraticCurveTo(xs[k], ys[k], (xs[k] + xs[k + 1]) / 2, (ys[k] + ys[k + 1]) / 2);
+      path.lineTo(xs[q - 1], ys[q - 1]);
+    }
+    return { lo, hi, xs, ys, cum, len: cum[q - 1], x0, y0, x1, y1, seed: ((lo * 7919 + hi * 104729 + q) % 997) / 997 };
+  }
+
+  // Net recent push across the lo/hi front near (x, y): > 0 when lo is advancing into hi.
+  pushAt(x, y, lo, hi) {
+    const bx = (x / BUCKET) | 0, by = (y / BUCKET) | 0;
+    let pl = 0, ph = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const cx = bx + dx, cy = by + dy;
+        if (cx < 0 || cy < 0 || cx >= BW) continue;
+        const w = dx === 0 && dy === 0 ? 1 : 0.5;
+        const base = (cy * BW + cx) * 65536;
+        const fl = this.fronts.get(base + lo);
+        if (fl && fl.b === hi) pl += fl.heat * w;
+        const fh = this.fronts.get(base + hi);
+        if (fh && fh.b === lo) ph += fh.heat * w;
+      }
+    }
+    return pl - ph;
+  }
+
+  // Smooth sub-pixel front curves: dark casing with a warm inner line, drawn under the labels.
+  renderFrontLines(ctx, v) {
+    const L = this.lines;
+    if (!L.path) return;
+    const s = v.scale;
+    v.applyWorld(ctx);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const casing = clamp(s * 0.9, 2.1, 4.4) / s;
+    ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = 'rgba(10, 9, 8, 0.9)';
+    ctx.lineWidth = casing;
+    ctx.stroke(L.path);
+    ctx.strokeStyle = 'rgba(244, 226, 176, 0.95)';
+    ctx.lineWidth = casing * 0.4;
+    ctx.stroke(L.path);
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
+  }
+
+  // Marching chevrons spaced along each front, pointing across it in the direction of the push.
+  renderFronts(ctx, v) {
+    const chains = this.lines.chains;
+    if (!chains.length) return;
+    const s = v.scale, dpr = v.dpr, t = this.t;
+    const size = Math.round(clamp(s * 3, 13, 24));
+    const spr = this.chevronSprite(size, dpr);
+    const spacing = Math.max(70, size * 4.4);
+    const pad = size * 3;
+    let groups = 0;
+    for (const ch of chains) {
+      if (groups >= MAX_CHEVRON_GROUPS) break;
+      if (ch.x1 < v.x0 - 3 || ch.x0 > v.x1 + 3 || ch.y1 < v.y0 - 3 || ch.y0 > v.y1 + 3) continue;
+      const lpx = ch.len * s;
+      let n = Math.floor(lpx / spacing);
+      if (n === 0) { if (lpx < spacing * 0.4) continue; n = 1; }
+      const { xs, ys, cum } = ch;
+      const last = xs.length - 1;
+      let seg = 0;
+      for (let q = 0; q < n && groups < MAX_CHEVRON_GROUPS; q++) {
+        const d = ((q + 0.5) / n) * ch.len;
+        while (seg < last - 1 && cum[seg + 1] < d) seg++;
+        const f = clamp((d - cum[seg]) / Math.max(1e-6, cum[seg + 1] - cum[seg]), 0, 1);
+        const x = xs[seg] + (xs[seg + 1] - xs[seg]) * f;
+        const y = ys[seg] + (ys[seg + 1] - ys[seg]) * f;
+        const push = this.pushAt(x, y, ch.lo, ch.hi);
+        if (Math.abs(push) < PUSH_MIN) continue;
+        const [sx, sy] = v.worldToScreen(x, y);
+        if (sx < -pad || sy < -pad || sx > v.vw + pad || sy > v.vh + pad) continue;
+        const a = Math.max(0, seg - 2), b = Math.min(last, seg + 3);
+        let tx = xs[b] - xs[a], ty = ys[b] - ys[a];
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        // (-ty, tx) points into the lo nation's side of the front.
+        let ux = -ty, uy = tx;
+        if (push > 0) { ux = -ux; uy = -uy; }
+        const intensity = clamp(Math.abs(push) / 8, 0.35, 1);
+        groups++;
         for (let k = 0; k < 3; k++) {
-          const phase = (t * 0.8 + k / 3 + c.seed + row * 0.17) % 1;
-          const along = (phase - 0.5) * size * 2.7;
-          const a = Math.sin(phase * Math.PI);
-          ctx.globalAlpha = a * (0.55 + 0.45 * intensity);
-          const x = bx + ux * along, y = by + uy * along;
-          ctx.setTransform(ux * dpr, uy * dpr, -uy * dpr, ux * dpr, x * dpr, y * dpr);
+          const phase = (t * 0.85 + k / 3 + ch.seed + q * 0.37) % 1;
+          const along = (phase - 0.42) * size * 2.6;
+          ctx.globalAlpha = Math.sin(phase * Math.PI) * (0.5 + 0.5 * intensity);
+          const px = sx + ux * along, py = sy + uy * along;
+          ctx.setTransform(ux * dpr, uy * dpr, -uy * dpr, ux * dpr, px * dpr, py * dpr);
           ctx.drawImage(spr.c, -size / 2, -size / 2, size, size);
         }
       }
@@ -385,6 +590,7 @@ export class Animations {
   }
 
   attach(map) {
+    map.addLayer(30, (ctx, v) => this.renderFrontLines(ctx, v));
     map.addLayer(60, (ctx, v) => this.renderFronts(ctx, v));
     map.addLayer(70, (ctx, v) => this.renderEffects(ctx, v));
   }

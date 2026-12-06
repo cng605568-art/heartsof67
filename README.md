@@ -34,6 +34,16 @@ and Tech era, Force war / alliance / puppet / revolt, naval invasion, bombing ra
 **Launch nuke**, an Oil & resources map mode, and Scenario buttons for **New world** and **Replay this world**
 (same seed).
 
+**Visual upgrade (this version adds):** frontlines move as smooth sweeping waves instead of noisy
+pixel static. A cell only falls easily when several neighbouring cells already belong to the attacker,
+1-pixel spikes collapse with it, and a smoothing pass erases isolated pixels and checkerboard noise.
+Freshly conquered land washes from a gold-white highlight into the conqueror's colour over 300 ms.
+Fronts between warring nations are traced as smooth curves with outlined `>>>` chevrons marching across
+them in the direction of the push. Every country now has its national flag, drawn procedurally offline
+(`www/flags.js`, no image files): the new **Flag territory** map mode paints each flag inside its borders
+and stretches it as the empire grows, and **Flag badges** keeps the classic colours with a crisp flag
+beside every country name. Rebels and spawned countries get a flag generated from their colour.
+
 ## Get the APK
 
 1. Push to `main`. GitHub Actions (`.github/workflows/build-apk.yml`) builds a debug APK.
@@ -54,14 +64,15 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | --- | --- |
 | `www/index.html` | Page, HUD markup and all CSS |
 | `www/main.js` | Boot, shared game state, 60 FPS loop, extension hooks |
-| `www/map.js` | World data, projection, rasterization, terrain, camera, renderer, labels |
+| `www/map.js` | World data, projection, rasterization, terrain, camera, renderer, labels, capture wave, flag layers |
 | `www/nations.js` | Countries, capitals, flags, AI, alliances, wars, revolts, history |
-| `www/combat_land.js` | Pixel frontline combat |
+| `www/combat_land.js` | Frontline combat: cohesive wave captures and front smoothing |
 | `www/combat_naval.js` | Ports, fleets, sea pathfinding, battles, blockades, amphibious invasions |
 | `www/combat_air.js` | Airbases, fighters, AA, close air support, strategic bombing, paratrooper pockets |
 | `www/diplomacy.js` | Puppet states, coalitions, independence wars, tech eras, warheads, ICBM strikes, fallout |
-| `www/animations.js` | Chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
+| `www/animations.js` | Smooth front curves, chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
+| `www/flags.js` | Procedural national flags for every country (map textures, badges, HUD images) |
 | `www/world-110m.json` | Offline world map |
 
 ## Credits

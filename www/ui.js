@@ -5,8 +5,9 @@
 // the naval, air and diplomacy modules extend.
 
 import { GRID_W, NATION_LIMIT } from './map.js';
+import { flagHTML } from './flags.js';
 import {
-  formatDate, flagSVG, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log,
+  formatDate, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log,
   deleteNation, createAlliance, joinAlliance, leaveAlliance, isAllied,
 } from './nations.js';
 
@@ -45,6 +46,8 @@ const ICONS = {
   release: '<path d="M7 11V7.5a5 5 0 0 1 9.6-1.9"/><rect x="4.5" y="11" width="15" height="10" rx="2"/><path d="M12 15v2"/>',
   atom: '<circle cx="12" cy="12" r="1.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/>',
   bomb: '<circle cx="11" cy="14" r="6.5"/><path d="M15.6 9.4l2.2-2.2"/><path d="M18.5 4.5l1 1M20.5 7.5h1M17.5 3v1"/><path d="M8 12.5a3.4 3.4 0 0 1 2.5-2"/>',
+  flagfill: '<path d="M4.5 21V3.5"/><path d="M4.5 4.5h14.5v10H4.5"/><path d="M4.5 9.5h14.5"/><path d="M11.5 4.5v10"/>',
+  badge: '<rect x="3" y="7" width="7.5" height="5.5" rx="0.6"/><path d="M13.5 8.5h7.5M13.5 11.5h5"/><path d="M3 17h18"/>',
   parachute: '<path d="M3 11a9 9 0 0 1 18 0"/><path d="M3 11c1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0"/><path d="M3 11l8 8M21 11l-8 8M12 11v8"/><rect x="10.5" y="18.5" width="3" height="3" rx="0.8"/>',
 };
 
@@ -55,6 +58,8 @@ export function addIcon(name, svgInner) { ICONS[name] = svgInner; }
 
 const MODES = [
   { id: 'political', label: 'Political', icon: 'flag' },
+  { id: 'flags', label: 'Flag territory', icon: 'flagfill' },
+  { id: 'badges', label: 'Flag badges', icon: 'badge' },
   { id: 'alliance', label: 'Alliances', icon: 'link' },
   { id: 'terrain', label: 'Terrain', icon: 'mountain' },
   { id: 'resources', label: 'Oil & resources', icon: 'oil' },
@@ -387,7 +392,7 @@ export class UI {
     const id = n ? n.id : -1;
     if (force || this.flagFor !== id) {
       this.flagFor = id;
-      this.$('insp-flag').innerHTML = n ? flagSVG(n, 30, 20) : icon('globe', 20);
+      this.$('insp-flag').innerHTML = n ? flagHTML(n, 30, 20) : icon('globe', 20);
       this.$('insp-flag').classList.toggle('is-globe', !n);
       this.$('insp-edit').disabled = !n;
     }
@@ -423,7 +428,7 @@ export class UI {
   openEditor() {
     const n = this.selectedNation();
     if (!n) return;
-    this.$('ed-flag').innerHTML = flagSVG(n, 42, 28);
+    this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
     this.$('ed-name').value = n.name;
     this.$('ed-strength').value = n.strength;
     this.$('ed-strength-val').textContent = `×${n.strength.toFixed(2)}`;
@@ -522,7 +527,7 @@ export class UI {
       const v = parseInt(e.target.value.slice(1), 16);
       n.color = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
       this.map.needsRepaint = true;
-      this.$('ed-flag').innerHTML = flagSVG(n, 42, 28);
+      this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
       this.renderInspector(true);
     });
     this.$('ed-refill').addEventListener('click', () => { const n = this.selectedNation(); if (n) { recomputeMax(n); n.manpower = n.maxManpower; this.openEditor(); } });
@@ -680,7 +685,7 @@ export class UI {
     top.forEach((n, k) => {
       const li = document.createElement('li');
       li.className = n.id === this.selected ? 'on' : '';
-      li.innerHTML = `<span class="rk">${k + 1}</span><span class="fl">${flagSVG(n, 24, 16)}</span><span class="nm">${esc(n.name)}</span><span class="vl">${((n.cells / this.totalLand) * 100).toFixed(1)}%</span><span class="vl dim">${fmtNum(n.manpower)}</span>`;
+      li.innerHTML = `<span class="rk">${k + 1}</span><span class="fl">${flagHTML(n, 24, 16)}</span><span class="nm">${esc(n.name)}</span><span class="vl">${((n.cells / this.totalLand) * 100).toFixed(1)}%</span><span class="vl dim">${fmtNum(n.manpower)}</span>`;
       li.addEventListener('click', () => { this.select(n.id); this.flyToNation(n); });
       list.appendChild(li);
     });

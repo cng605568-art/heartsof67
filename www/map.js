@@ -1,6 +1,12 @@
 // map.js
 // World geometry (offline TopoJSON), Miller projection, territory rasterization onto the
 // 640x360 ownership grid, procedural terrain, the camera and the Canvas2D map renderer.
+// The renderer also owns the capture wave (freshly conquered cells wash from a gold-white
+// highlight into the conqueror's colour over 300 ms), the Flag Territory layer (each country's
+// national flag clipped inside its borders and stretched over its landmass) and the flag
+// badges drawn beside country names.
+
+import { flagSpec, flagKey, flagPixels, flagCanvas, paintFlag } from './flags.js';
 
 export const GRID_W = 640;
 export const GRID_H = 360;
@@ -508,6 +514,27 @@ const TILE_W = 32, TILE_H = 30;
 const TILES_X = GRID_W / TILE_W, TILES_Y = GRID_H / TILE_H;
 const LABEL_FONT = '700 PXpx system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
+// Capture wave: newly conquered cells flash gold-white and fade into the conqueror's colour.
+const FLASH_MS = 300;
+const FLASH_CAP = 12000;
+const FLASH_STEPS = [
+  'rgba(255, 252, 238, 0.92)', 'rgba(255, 242, 202, 0.8)', 'rgba(252, 226, 156, 0.66)',
+  'rgba(247, 210, 124, 0.5)', 'rgba(241, 196, 104, 0.32)', 'rgba(235, 184, 94, 0.15)',
+];
+
+// Flag Territory layer: 3 pixels per map cell, built per 32x30-cell tile and only when needed.
+const FLAG_SS = 3;
+const FLAG_LW = GRID_W * FLAG_SS, FLAG_LH = GRID_H * FLAG_SS;
+const FLAG_TEX_MAX = 1024;
+const BADGE_ASPECT = 1.5 * 0.86 + 0.3;   // extra label width (in font sizes) for the flag badge
+
+function shadeRGBA(c, s) {
+  const r = Math.min(255, (c & 255) * s) | 0;
+  const g = Math.min(255, ((c >>> 8) & 255) * s) | 0;
+  const b = Math.min(255, ((c >>> 16) & 255) * s) | 0;
+  return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+
 export class MapRenderer {
   constructor(game, canvas, world) {
     this.game = game;
@@ -546,6 +573,12 @@ export class MapRenderer {
     this.textAspect = new Map();
     this.layers = [];
     this.waterLayers = [];
+
+    this.captureFlash = new Float64Array(GRID_N);   // time (ms) each cell was last conquered
+    this.flashList = new Int32Array(FLASH_CAP);     // cells whose capture wave is still fading
+    this.flashN = 0;
+    this.flashPaths = new Array(FLASH_STEPS.length).fill(null);
+    this.flag = null;                               // Flag Territory layer, built on first use
 
     this.buildOcean();
   }
@@ -627,7 +660,21 @@ export class MapRenderer {
   }
 
   // --- colours ----------------------------------------------------------------
-  setMode(mode) { this.mode = mode; this.needsRepaint = true; }
+  setMode(mode) {
+    const prev = this.mode;
+    this.mode = mode;
+    this.needsRepaint = true;
+    if (mode === 'flags') {
+      const F = this.ensureFlagLayer();
+      F.changes++;
+      F.full = true;
+      F.dirty.fill(1);
+    }
+    if ((prev === 'badges') !== (mode === 'badges')) {
+      this.labelSprites.clear();
+      this.computeLabels();
+    }
+  }
   setSelected(id) {
     if (this.selected === id) return;
     this.selected = id;
@@ -699,6 +746,245 @@ export class MapRenderer {
     if (x % TILE_W === 0 && tx > 0) this.tileDirty[ty * TILES_X + tx - 1] = 1;
     if (y % TILE_H === 0 && ty > 0) this.tileDirty[(ty - 1) * TILES_X + tx] = 1;
     if (oldOwner === this.selected || newOwner === this.selected) this.selDirty = true;
+    if (this.flag) {
+      this.flag.dirty[ty * TILES_X + tx] = 1;
+      this.flag.changed[ty * TILES_X + tx] = 1;
+      this.flag.changes++;
+    }
+  }
+
+  // --- capture wave ---------------------------------------------------------------
+  // Called for every change of ownership between nations (combat, scripted transfers).
+  flashCapture(i) {
+    const now = performance.now();
+    if (now - this.captureFlash[i] >= FLASH_MS && this.flashN < FLASH_CAP) this.flashList[this.flashN++] = i;
+    this.captureFlash[i] = now;
+  }
+
+  // Batches all fading cells into a handful of paths (one per brightness step).
+  drawCaptureFlash(ctx, v) {
+    if (!this.flashN) return;
+    const now = performance.now();
+    const list = this.flashList, T = this.captureFlash, paths = this.flashPaths;
+    const steps = FLASH_STEPS.length;
+    paths.fill(null);
+    const x0 = Math.floor(v.x0) - 1, y0 = Math.floor(v.y0) - 1, x1 = Math.ceil(v.x1) + 1, y1 = Math.ceil(v.y1) + 1;
+    let n = 0;
+    for (let k = 0; k < this.flashN; k++) {
+      const i = list[k];
+      const age = Math.max(0, now - T[i]);
+      if (age >= FLASH_MS) continue;
+      list[n++] = i;
+      const x = i % GRID_W, y = (i / GRID_W) | 0;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const b = Math.min(steps - 1, ((age / FLASH_MS) * steps) | 0);
+      (paths[b] || (paths[b] = new Path2D())).rect(x, y, 1, 1);
+    }
+    this.flashN = n;
+    for (let b = 0; b < steps; b++) {
+      if (!paths[b]) continue;
+      ctx.fillStyle = FLASH_STEPS[b];
+      ctx.fill(paths[b]);
+    }
+  }
+
+  // --- Flag Territory layer -----------------------------------------------------------
+  ensureFlagLayer() {
+    if (this.flag) return this.flag;
+    const canvas = document.createElement('canvas');
+    canvas.width = FLAG_LW; canvas.height = FLAG_LH;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(FLAG_LW, FLAG_LH);
+    this.flag = {
+      canvas, ctx, img, buf: new Uint32Array(img.data.buffer),
+      dirty: new Uint8Array(TILES_X * TILES_Y).fill(1),
+      changed: new Uint8Array(TILES_X * TILES_Y),
+      parent: new Int32Array(GRID_N),
+      comp: new Int32Array(GRID_N).fill(-1),
+      bx0: new Int16Array(GRID_N), by0: new Int16Array(GRID_N), bx1: new Int16Array(GRID_N), by1: new Int16Array(GRID_N),
+      size: new Int32Array(GRID_N),
+      mainRoot: [], box: [], tex: [], roots: [],
+      texQueue: new Set(),
+      changes: 1, lastBoxes: -1e9, full: true,
+    };
+    return this.flag;
+  }
+
+  markFlagTiles(x0, y0, x1, y1) {
+    const F = this.flag;
+    const tx0 = Math.max(0, Math.floor(x0 / TILE_W)), tx1 = Math.min(TILES_X - 1, Math.floor((x1 - 1) / TILE_W));
+    const ty0 = Math.max(0, Math.floor(y0 / TILE_H)), ty1 = Math.min(TILES_Y - 1, Math.floor((y1 - 1) / TILE_H));
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) F.dirty[ty * TILES_X + tx] = 1;
+  }
+
+  markNationFlagTiles(id) {
+    const F = this.flag;
+    const b = F.box[id];
+    if (b) this.markFlagTiles(b.x0, b.y0, b.x1, b.y1);
+    const roots = F.roots[id];
+    if (roots) for (const r of roots) this.markFlagTiles(F.bx0[r], F.by0[r], F.bx1[r] + 1, F.by1[r] + 1);
+  }
+
+  // Connected landmasses of every nation (union-find, 4-connected). Each nation's flag is
+  // stretched over the bounding box of its main landmass (the one holding its capital) so it
+  // grows with the empire; overseas pieces each carry a complete flag of their own.
+  computeFlagBoxes() {
+    const F = this.flag, g = this.game, owner = g.owner;
+    const par = F.parent, comp = F.comp, bx0 = F.bx0, by0 = F.by0, bx1 = F.bx1, by1 = F.by1, size = F.size;
+    const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    for (let y = 0; y < GRID_H; y++) {
+      for (let x = 0; x < GRID_W; x++) {
+        const i = y * GRID_W + x, o = owner[i];
+        if (o >= NATION_LIMIT) { par[i] = -1; continue; }
+        const l = x > 0 && owner[i - 1] === o, u = y > 0 && owner[i - GRID_W] === o;
+        if (l && u) {
+          const a = find(i - 1), b = find(i - GRID_W);
+          const r = a < b ? a : b;
+          par[a] = r; par[b] = r; par[i] = r;
+        } else if (l) par[i] = find(i - 1);
+        else if (u) par[i] = find(i - GRID_W);
+        else par[i] = i;
+      }
+    }
+    const nN = g.nations.length;
+    const roots = [];
+    for (let i = 0; i < GRID_N; i++) {
+      if (par[i] < 0) { comp[i] = -1; continue; }
+      const r = find(i);
+      comp[i] = r;
+      const x = i % GRID_W, y = (i / GRID_W) | 0;
+      if (r === i) { bx0[r] = x; bx1[r] = x; by0[r] = y; by1[r] = y; size[r] = 0; roots.push(r); }
+      if (x < bx0[r]) bx0[r] = x; if (x > bx1[r]) bx1[r] = x;
+      if (y > by1[r]) by1[r] = y;
+      size[r]++;
+    }
+    const best = new Int32Array(nN).fill(-1);
+    F.roots = new Array(nN);
+    for (const r of roots) {
+      const o = owner[r];
+      (F.roots[o] || (F.roots[o] = [])).push(r);
+      if (best[o] < 0 || size[r] > size[best[o]]) best[o] = r;
+    }
+    for (let id = 0; id < nN; id++) {
+      const n = g.nations[id];
+      if (!n.alive || best[id] < 0) { F.mainRoot[id] = -1; continue; }
+      let root = best[id];
+      if (n.capital >= 0 && owner[n.capital] === id) {
+        const cr = comp[n.capital];
+        if (cr >= 0 && size[cr] * 4 >= size[root]) root = cr;
+      }
+      F.mainRoot[id] = root;
+      const nx0 = bx0[root], ny0 = by0[root], nx1 = bx1[root] + 1, ny1 = by1[root] + 1;
+      const old = F.box[id];
+      const tol = Math.max(1.5, 0.035 * Math.max(nx1 - nx0, ny1 - ny0));
+      if (!old || Math.abs(old.x0 - nx0) > tol || Math.abs(old.x1 - nx1) > tol || Math.abs(old.y0 - ny0) > tol || Math.abs(old.y1 - ny1) > tol) {
+        if (old) this.markFlagTiles(old.x0, old.y0, old.x1, old.y1);
+        F.box[id] = { x0: nx0, y0: ny0, x1: nx1, y1: ny1 };
+        this.markFlagTiles(nx0, ny0, nx1, ny1);
+        F.texQueue.add(id);
+      }
+      const tex = F.tex[id];
+      if (!tex || tex.key !== flagKey(n)) F.texQueue.add(id);
+    }
+    // Tiles that changed since the last pass may have been drawn with stale landmass data.
+    for (let t = 0; t < F.changed.length; t++) if (F.changed[t]) { F.dirty[t] = 1; F.changed[t] = 0; }
+  }
+
+  makeFlagTexture(id) {
+    const F = this.flag, n = this.game.nations[id], b = F.box[id];
+    if (!n || !n.alive || !b) return;
+    let w = (b.x1 - b.x0) * FLAG_SS, h = (b.y1 - b.y0) * FLAG_SS;
+    const k = Math.min(1, FLAG_TEX_MAX / Math.max(w, h));
+    w = Math.max(9, Math.round(w * k)); h = Math.max(6, Math.round(h * k));
+    const key = flagKey(n);
+    const old = F.tex[id];
+    if (old && old.key === key && Math.abs(old.w - w) / w < 0.12 && Math.abs(old.h - h) / h < 0.12) return;
+    const px = flagPixels(n, w, h);
+    F.tex[id] = { key, w: px.w, h: px.h, data: px.data };
+    this.markNationFlagTiles(id);
+  }
+
+  buildFlagTile(t) {
+    const F = this.flag, g = this.game, owner = g.owner, terrain = g.terrain;
+    const tx = t % TILES_X, ty = (t / TILES_X) | 0;
+    const x0 = tx * TILE_W, y0 = ty * TILE_H;
+    const buf = F.buf, LW = FLAG_LW, comp = F.comp, cc = this.cellColor;
+    const sub = [(0.5) / FLAG_SS, (1.5) / FLAG_SS, (2.5) / FLAG_SS];
+    for (let y = y0; y < y0 + TILE_H; y++) {
+      for (let x = x0; x < x0 + TILE_W; x++) {
+        const i = y * GRID_W + x, o = owner[i];
+        const p0 = y * FLAG_SS * LW + x * FLAG_SS;
+        let solid = -1;
+        if (o === WATER) solid = 0;
+        else if (o === ICE) solid = ICE_RGBA;
+        const tex = solid < 0 ? F.tex[o] : null;
+        if (solid < 0 && !tex) solid = cc[o * 10 + terrain[i]] || 0;
+        if (solid >= 0) {
+          for (let sy = 0; sy < FLAG_SS; sy++) { const p = p0 + sy * LW; for (let sx = 0; sx < FLAG_SS; sx++) buf[p + sx] = solid; }
+          continue;
+        }
+        let ax, ay, aw, ah;
+        const r = comp[i];
+        if (r >= 0 && owner[r] === o && r !== F.mainRoot[o]) {
+          ax = F.bx0[r]; ay = F.by0[r]; aw = F.bx1[r] + 1 - ax; ah = F.by1[r] + 1 - ay;
+        } else {
+          const b = F.box[o];
+          if (b) { ax = b.x0; ay = b.y0; aw = b.x1 - b.x0; ah = b.y1 - b.y0; } else { ax = x; ay = y; aw = 1; ah = 1; }
+        }
+        const shade = TERRAIN[terrain[i]].shade;
+        const tw = tex.w, th = tex.h, data = tex.data;
+        for (let sy = 0; sy < FLAG_SS; sy++) {
+          let tyy = Math.floor(((y + sub[sy] - ay) / ah) * th);
+          tyy = tyy < 0 ? 0 : tyy >= th ? th - 1 : tyy;
+          const row = tyy * tw, p = p0 + sy * LW;
+          for (let sx = 0; sx < FLAG_SS; sx++) {
+            let txx = Math.floor(((x + sub[sx] - ax) / aw) * tw);
+            txx = txx < 0 ? 0 : txx >= tw ? tw - 1 : txx;
+            const c = data[row + txx];
+            buf[p + sx] = shade === 1 ? (c | 0xff000000) >>> 0 : shadeRGBA(c, shade);
+          }
+        }
+      }
+    }
+    F.ctx.putImageData(F.img, 0, 0, x0 * FLAG_SS, y0 * FLAG_SS, TILE_W * FLAG_SS, TILE_H * FLAG_SS);
+    F.dirty[t] = 0;
+  }
+
+  updateFlagLayer(now, tx0, ty0, tx1, ty1) {
+    const F = this.ensureFlagLayer();
+    if (F.full || now - F.lastBoxes > 900) {
+      if (F.changes > 0 || F.full) {
+        this.computeFlagBoxes();
+        F.changes = 0;
+      } else {
+        // No territory moved: still pick up flags that changed look (recoloured or renamed rebels).
+        const g = this.game;
+        for (const n of g.nations) {
+          if (!n.alive || !F.box[n.id]) continue;
+          const tex = F.tex[n.id];
+          if (!tex || tex.key !== flagKey(n)) F.texQueue.add(n.id);
+        }
+      }
+      F.lastBoxes = now;
+    }
+    let made = 0;
+    const texBudget = F.full ? 1e9 : 3;
+    for (const id of F.texQueue) {
+      if (made >= texBudget) break;
+      F.texQueue.delete(id);
+      this.makeFlagTexture(id);
+      made++;
+    }
+    let budget = F.full ? 1e9 : 10;
+    for (let ty = ty0; ty <= ty1 && budget > 0; ty++) {
+      for (let tx = tx0; tx <= tx1 && budget > 0; tx++) {
+        const t = ty * TILES_X + tx;
+        if (F.dirty[t]) { this.buildFlagTile(t); budget--; }
+      }
+    }
+    let spare = F.full ? 1e9 : 3;
+    for (let t = 0; t < F.dirty.length && spare > 0; t++) if (F.dirty[t]) { this.buildFlagTile(t); spare--; }
+    F.full = false;
   }
   markAllTilesDirty() { this.tileDirty.fill(1); this.selDirty = true; }
 
@@ -884,24 +1170,41 @@ export class MapRenderer {
       let px = ax + ux * along, py = ay + uy * along;
       const pi = Math.floor(py) * W + Math.floor(px);
       if (!(pi >= 0 && pi < GRID_N && owner[pi] === id && dist[pi] >= Math.max(2, bestD[id] * 0.45))) { px = ax; py = ay; }
-      const aspect = this.aspectOf(n.short || n.name);
+      const aspect = this.aspectOf(n.short || n.name) + (this.mode === 'badges' ? BADGE_ASPECT : 0);
       const size = Math.min((0.8 * L) / aspect, 1.1 * dmax + 0.4, 0.8 * Wd + 0.3);
       n.label = { x: px, y: py, angle: ang, size: Math.max(0, size) };
     }
   }
 
-  labelSprite(text, px) {
+  // Bold outlined country name; in Flag Badge mode the national flag sits beside it.
+  labelSprite(text, px, nation = null) {
     const dpr = this.dpr;
     const font = LABEL_FONT.replace('PX', px.toFixed(1));
     const m = this.measureCtx;
     m.font = font;
     const tw = m.measureText(text).width;
     const lw = Math.max(2.2, px * 0.2);
-    const w = Math.ceil(tw + lw * 2 + 4), h = Math.ceil(px * 1.35 + lw * 2);
+    const fh = nation ? Math.max(5, Math.round(px * 0.86)) : 0;
+    const fw = nation ? Math.round(fh * 1.5) : 0;
+    const gap = nation ? Math.max(3, px * 0.3) : 0;
+    const w = Math.ceil(tw + lw * 2 + 4 + fw + gap), h = Math.ceil(Math.max(px * 1.35, fh + 4) + lw * 2);
     const c = document.createElement('canvas');
     c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
     const x = c.getContext('2d');
     x.scale(dpr, dpr);
+    const left = (w - (fw + gap + tw)) / 2;
+    if (nation) {
+      const fy = Math.round((h - fh) / 2);
+      const fx = Math.round(left);
+      x.save();
+      x.translate(fx, fy);
+      paintFlag(x, flagSpec(nation), fw, fh);
+      x.restore();
+      x.lineWidth = Math.max(1.2, px * 0.09);
+      x.strokeStyle = 'rgba(0,0,0,0.95)';
+      x.lineJoin = 'miter';
+      x.strokeRect(fx, fy, fw, fh);
+    }
     x.font = font;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
@@ -909,29 +1212,41 @@ export class MapRenderer {
     x.miterLimit = 2;
     x.lineWidth = lw;
     x.strokeStyle = 'rgba(0,0,0,0.95)';
-    x.strokeText(text, w / 2, h / 2 + px * 0.04);
+    const tx = left + fw + gap + tw / 2;
+    x.strokeText(text, tx, h / 2 + px * 0.04);
     x.fillStyle = '#ffffff';
-    x.fillText(text, w / 2, h / 2 + px * 0.04);
-    return { canvas: c, px, w, h, text };
+    x.fillText(text, tx, h / 2 + px * 0.04);
+    return { canvas: c, px, w, h, text, fk: '' };
   }
 
   drawLabels(ctx) {
     const g = this.game, s = this.cam.scale, dpr = this.dpr;
-    let regen = 0;
+    const badges = this.mode === 'badges';
+    let regen = 0, minis = 0;
     for (const n of g.nations) {
       if (!n.alive || !n.label) continue;
       let px = n.label.size * s;
-      if (px < 7.5) continue;
+      if (px < 7.5) {
+        // Too small for a name: Flag Badge mode still shows the country's flag on its own.
+        if (badges && minis < 260) { if (this.drawMiniFlag(ctx, n, px)) minis++; }
+        continue;
+      }
       const alpha = Math.min(1, (px - 7.5) / 2);
       px = Math.min(px, 50);
       const [sx, sy] = this.worldToScreen(n.label.x, n.label.y);
       const text = n.short || n.name;
-      const reach = px * this.aspectOf(text) * 0.6 + 20;
+      const reach = px * (this.aspectOf(text) + (badges ? BADGE_ASPECT : 0)) * 0.6 + 20;
       if (sx < -reach || sy < -reach || sx > this.vw + reach || sy > this.vh + reach) continue;
+      const fk = badges ? flagKey(n) : '';
       let spr = this.labelSprites.get(n.id);
-      const stale = !spr || spr.text !== text;
+      const stale = !spr || spr.text !== text || spr.fk !== fk;
       if (stale || (Math.abs(spr.px - px) / px > 0.16 && regen < 8)) {
-        if (!stale || regen < 14) { spr = this.labelSprite(text, px); this.labelSprites.set(n.id, spr); regen++; }
+        if (!stale || regen < 14) {
+          spr = this.labelSprite(text, px, badges ? n : null);
+          spr.fk = fk;
+          this.labelSprites.set(n.id, spr);
+          regen++;
+        } else if (spr && spr.fk !== fk) spr = null;
       }
       if (!spr) continue;
       const k = px / spr.px;
@@ -941,6 +1256,25 @@ export class MapRenderer {
       ctx.drawImage(spr.canvas, -spr.w / 2, -spr.h / 2, spr.w, spr.h);
     }
     ctx.globalAlpha = 1;
+  }
+
+  drawMiniFlag(ctx, n, px) {
+    const fh = Math.min(10, Math.round(px * 1.3));
+    if (fh < 5) return false;
+    const fw = Math.round(fh * 1.5);
+    const [sx, sy] = this.worldToScreen(n.label.x, n.label.y);
+    if (sx < -fw || sy < -fh || sx > this.vw + fw || sy > this.vh + fh) return false;
+    const dpr = this.dpr;
+    const c = flagCanvas(n, fw, fh, dpr);
+    const x = Math.round(sx - fw / 2), y = Math.round(sy - fh / 2);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = Math.min(1, (fh - 4) / 2);
+    ctx.drawImage(c, x, y, fw, fh);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.strokeRect(x - 0.5, y - 0.5, fw + 1, fh + 1);
+    ctx.globalAlpha = 1;
+    return true;
   }
 
   drawCapitals(ctx) {
@@ -1043,10 +1377,21 @@ export class MapRenderer {
     ctx.drawImage(this.ocean, 0, 0, GRID_W, GRID_H);
     for (const fn of this.waterLayers) { fn(ctx, v); this.applyWorldTransform(ctx); }
 
+    if (this.mode === 'flags') this.updateFlagLayer(time, tx0, ty0, tx1, ty1);
+
     ctx.save();
     ctx.clip(this.landPath, 'evenodd');
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.pix, 0, 0);
+    if (this.mode === 'flags' && this.flag) {
+      // Near its native 3 px per cell the layer is drawn unfiltered (crisp and cheap); only a
+      // strong downscale (low render resolution) is filtered to keep stars and stripes clean.
+      ctx.imageSmoothingEnabled = s * this.dpr < FLAG_SS * 0.8;
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(this.flag.canvas, 0, 0, GRID_W, GRID_H);
+    } else {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.pix, 0, 0);
+    }
+    this.drawCaptureFlash(ctx, v);
     ctx.lineCap = 'square';
     ctx.lineWidth = Math.max(0.55, Math.min(1.5, s * 0.42)) / s;
     ctx.strokeStyle = 'rgba(6, 8, 10, 0.92)';

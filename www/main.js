@@ -27,6 +27,11 @@
 // own layer with game.addModLayer() -> { def, atk } and calls game.refreshMods(cells) after
 // changing it; the combined value is the product of all layers (beachheads x air raids ...).
 // game.map.addWaterLayer(fn) draws on the ocean underneath the land.
+// Every change of ownership between nations goes through game.setOwner, which also starts the
+// capture wave (game.map.flashCapture: a 300 ms gold-white wash into the conqueror's colour).
+// Land combat (combat_land.js) advances fronts as cohesive waves; animations.js traces the
+// fronts between warring nations as smooth curves with marching chevrons. Flags come from
+// flags.js (flagSpec / flagHTML / flagCanvas / paintFlag) for every nation, including rebels.
 // Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income), warDamage (0..0.7, cuts
 // income, from strategic bombing), navy {d, b, t} and air {f, b, p}.
 
@@ -106,6 +111,7 @@ function createGame(world, seed) {
     }
     game.land.onOwnerChanged(i);
     game.map.onCellChanged(i, old, nid);
+    if (nid < NATION_LIMIT && old < NATION_LIMIT) game.map.flashCapture(i);
     game.labelsDirty++;
   };
 
