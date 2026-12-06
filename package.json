@@ -1,0 +1,23 @@
+{
+  "name": "heartsof67",
+  "version": "0.1.0",
+  "description": "Hearts of 67 - a geopolitical AI battle simulator for Android, inspired by Ages of Conflict.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "npx --yes http-server www -p 8080 -c-1",
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android",
+    "build:apk": "npx cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

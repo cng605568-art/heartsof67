@@ -1,0 +1,14 @@
+{
+  "appId": "com.cng605568.heartsof67",
+  "appName": "Hearts of 67",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0c1826",
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": true
+  }
+}

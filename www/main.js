@@ -1,0 +1,217 @@
+// main.js
+// Boots the simulator: loads the offline world map, builds the shared game state, wires the
+// map renderer, land combat, animations and UI, then runs the 60 FPS loop.
+//
+// ── Extension contract (Phase 2: combat_naval.js, combat_air.js, diplomacy.js) ──────────
+// Each module default-exports a "system" object. Every field is optional:
+//   {
+//     id: 'naval',
+//     init(game)                      called once after the world is ready
+//     update(game, simDays, dtReal)   every frame (simDays is 0 while paused)
+//     render(ctx, view, game)         drawn on the map; `z` picks the layer
+//     z: 45                           < 50 draws under country labels, >= 50 above
+//     tools: [ { id, label, icon, hint, needsSelection, onTap(cell, info), onDrag(cell) } ]
+//     icons: { name: '<path .../>' }  extra 24x24 stroke icons for the tools
+//   }
+// Useful game APIs: game.setOwner(cell, nationId, fromCell), game.declareWar(a, b, reason),
+// game.makePeace(a, b, kind), game.log(text, type, ids), game.fx.trajectory/explosion/ring/smoke,
+// game.on(event, fn) for 'war' | 'peace' | 'alliance' | 'capitalCaptured' | 'nationDied' | 'log',
+// game.addHook(name, fn) for 'beforeWar' (return false to veto), 'capitulation',
+// 'peaceDeal', 'capitalCaptured' (return true when handled, e.g. to create a puppet), 'think'.
+// Puppets: set nation.overlord = overlordId and call game.requestRepaint().
+// game.coastal (Uint8Array) marks land cells touching water, for ports and beachheads.
+
+import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, loadWorld, MapRenderer } from './map.js';
+import * as N from './nations.js';
+import { LandCombat } from './combat_land.js';
+import { Animations } from './animations.js';
+import { UI, addIcon } from './ui.js';
+
+const EXTENSION_MODULES = [
+  // './combat_naval.js',
+  // './combat_air.js',
+  // './diplomacy.js',
+];
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rng() {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createGame(world, seed) {
+  const listeners = new Map();
+  const hooks = new Map();
+  const game = {
+    W: GRID_W, H: GRID_H, N: GRID_N,
+    owner: world.owner,
+    origin: new Uint16Array(world.owner),
+    terrain: world.terrain,
+    coastal: world.coastal,
+    nations: [], alliances: [], allianceSeq: 0,
+    wars: new Map(), truces: new Map(), history: [],
+    day: 0, speed: 1, paused: true, seed, rng: mulberry32(seed),
+    pendingCapital: [], pendingDeath: [], scriptedTransfer: false,
+    warEvalTimer: 4, labelsDirty: 999,
+    systems: [], map: null, fx: null, land: null, ui: null,
+  };
+
+  game.on = (ev, fn) => { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); };
+  game.emit = (ev, data) => { const l = listeners.get(ev); if (l) for (const fn of l) fn(data); };
+  game.addHook = (name, fn) => { if (!hooks.has(name)) hooks.set(name, []); hooks.get(name).push(fn); };
+  game.runHook = (name, ...args) => {
+    const l = hooks.get(name);
+    if (!l) return undefined;
+    for (const fn of l) { const r = fn(...args); if (r !== undefined) return r; }
+    return undefined;
+  };
+
+  game.setOwner = (i, nid, from = -1) => {
+    const { owner, origin, nations } = game;
+    const old = owner[i];
+    if (old === nid) return;
+    owner[i] = nid;
+    const org = origin[i];
+    if (old < NATION_LIMIT) {
+      const o = nations[old];
+      o.cells--;
+      if (org === old) o.coreCells--;
+      if (!game.scriptedTransfer && i === o.capital) game.pendingCapital.push([old, nid]);
+      if (o.cells <= 0) game.pendingDeath.push([old, nid]);
+    }
+    if (nid < NATION_LIMIT) {
+      const n = nations[nid];
+      n.cells++;
+      if (org === nid) n.coreCells++;
+      if (n.cells > n.peakCells) n.peakCells = n.cells;
+    }
+    game.land.onOwnerChanged(i);
+    game.map.onCellChanged(i, old, nid);
+    game.labelsDirty++;
+  };
+
+  game.requestRepaint = (reason) => {
+    if (!game.map) return;
+    if (!reason || game.map.mode === reason) game.map.needsRepaint = true;
+  };
+  game.declareWar = (a, b, reason) => N.declareWar(game, a, b, reason);
+  game.makePeace = (a, b, kind) => N.makePeace(game, a, b, kind);
+  game.log = (text, type, ids) => N.log(game, text, type, ids);
+  game.spawnNation = (cell, opts) => N.spawnNation(game, cell, opts);
+  game.triggerRevolt = (n, forced) => N.triggerRevolt(game, n, forced);
+  // Advance the simulation without rendering (used for fast-forward and testing).
+  game.step = (days) => {
+    game.day += days;
+    game.land.update(days, performance.now());
+    N.updateNations(game, days);
+    for (const s of game.systems) s.update?.(game, days, 0);
+    game.fx.update(1 / 60, days);
+  };
+
+  game.registerSystem = (sys) => {
+    if (!sys) return;
+    game.systems.push(sys);
+    if (sys.icons) for (const [k, v] of Object.entries(sys.icons)) addIcon(k, v);
+    sys.init?.(game);
+    if (sys.render) game.map.addLayer(sys.z ?? 45, (ctx, view) => sys.render(ctx, view, game));
+    if (sys.tools) for (const t of sys.tools) game.ui.registerTool(t);
+  };
+  return game;
+}
+
+async function loadExtensions(game) {
+  for (const path of EXTENSION_MODULES) {
+    try {
+      const mod = await import(path);
+      game.registerSystem(mod.default || mod.system);
+    } catch (err) {
+      console.warn('[extensions] could not load', path, err);
+    }
+  }
+}
+
+function showError(err) {
+  const el = document.getElementById('loading-text');
+  if (el) el.textContent = `Could not start: ${err && err.message ? err.message : err}`;
+  console.error(err);
+}
+
+async function boot() {
+  const world = await loadWorld('./world-110m.json');
+  const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+  const game = createGame(world, seed);
+  window.hoc = game;
+
+  const canvas = document.getElementById('map');
+  game.map = new MapRenderer(game, canvas, world);
+  N.createNations(game, world);
+  game.land = new LandCombat(game);
+  game.land.computeFronts();
+  game.fx = new Animations(game);
+  game.fx.attach(game.map);
+  game.map.resize();
+  game.map.fitCover();
+  game.map.repaintAll();
+  game.map.computeLabels();
+  game.labelsDirty = 0;
+  game.ui = new UI(game);
+  await loadExtensions(game);
+
+  const onResize = () => { game.map.resize(); };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+  document.addEventListener('visibilitychange', () => { last = performance.now(); });
+
+  let last = performance.now();
+  let lastLabels = 0;
+  let lastPowerPaint = 0;
+  // Adaptive render scale: if a phone cannot hold ~50 FPS at full pixel density, step the
+  // canvas resolution down (never below 1.25x) instead of dropping frames.
+  const bootAt = performance.now();
+  let avgInterval = 16.7, lastQualityCheck = performance.now();
+  const adaptQuality = (now, interval) => {
+    if (document.hidden || interval > 250) return;
+    avgInterval = avgInterval * 0.96 + interval * 0.04;
+    if (now - bootAt < 4000 || now - lastQualityCheck < 2500) return;
+    lastQualityCheck = now;
+    const m = game.map;
+    if (avgInterval > 20.5 && m.dpr > 1.3) {
+      m.dprCap = Math.max(1.25, m.dpr - 0.5);
+      m.resize();
+      avgInterval = 16.7;
+    }
+  };
+  const frame = (now) => {
+    const t0 = performance.now();
+    adaptQuality(now, now - last);
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    let days = 0;
+    if (!game.paused) {
+      days = dt * game.speed * N.DAYS_PER_SEC;
+      game.day += days;
+    }
+    game.land.update(days, now);
+    N.updateNations(game, days);
+    for (const s of game.systems) s.update?.(game, days, dt);
+    game.fx.update(dt, days);
+    if (game.labelsDirty > 0 && now - lastLabels > (game.labelsDirty > 400 ? 350 : 1300)) {
+      game.map.computeLabels();
+      game.labelsDirty = 0;
+      lastLabels = now;
+    }
+    if (game.map.mode === 'power' && now - lastPowerPaint > 1000) { game.map.needsRepaint = true; lastPowerPaint = now; }
+    game.map.updateCamera(dt);
+    game.map.render(now);
+    game.ui.update(dt, now, performance.now() - t0);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  game.ui.hideLoading();
+}
+
+boot().catch(showError);

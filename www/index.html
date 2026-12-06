@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#162c46">
+  <meta name="color-scheme" content="dark">
+  <title>Hearts of 67</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --glass: rgba(18, 24, 32, 0.88);
+      --glass-line: rgba(255, 255, 255, 0.07);
+      --text: #e7ecf1;
+      --muted: #8f9dab;
+      --gold: #d9b45a;
+      --gold-soft: rgba(217, 180, 90, 0.16);
+      --danger: #e06a5a;
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --edge: 10px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; height: 100dvh; width: 100vw; overflow: hidden; background: #0c1826;
+      color: var(--text); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    canvas#map { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; touch-action: none; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; touch-action: manipulation; }
+    button:disabled { opacity: 0.35; cursor: default; }
+    .ic { display: block; flex: none; }
+    .hidden { display: none !important; }
+
+    #hud { position: fixed; inset: 0; pointer-events: none; }
+    #hud > * { pointer-events: auto; }
+    .glass {
+      background: var(--glass); border: 1px solid var(--glass-line);
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    /* top inspector pill */
+    #topbar { position: fixed; top: calc(var(--sat) + var(--edge)); left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; max-width: calc(100vw - 24px); }
+    #topbar > * { pointer-events: auto; }
+    #inspector { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 6px 0 9px; border-radius: 24px; max-width: 100%; cursor: pointer; }
+    .flag { width: 32px; height: 22px; border-radius: 4px; overflow: hidden; flex: none; display: grid; place-items: center;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); background: #26303c; }
+    .flag svg { width: 100%; height: 100%; display: block; }
+    .flag.is-globe { background: transparent; box-shadow: none; color: var(--muted); }
+    .flag.is-globe svg { width: 22px; height: 22px; }
+    .insp-main { min-width: 0; max-width: 300px; }
+    #insp-name { font-weight: 650; font-size: 14.5px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #insp-sub { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat { display: flex; flex-direction: column; align-items: flex-start; padding-left: 12px; border-left: 1px solid var(--glass-line); }
+    .stat .lbl { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat b { font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .icon-btn { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.06); flex: none; }
+    .icon-btn:not(:disabled):active { background: var(--gold-soft); color: #f0d58c; }
+
+    #ticker { display: flex; align-items: center; gap: 8px; max-width: min(560px, 92vw); padding: 6px 12px 6px 10px; border-radius: 16px;
+      font-size: 12px; opacity: 0; transform: translateY(-4px); transition: opacity .3s, transform .3s; pointer-events: none; cursor: pointer; }
+    #ticker.show { opacity: 1; transform: none; pointer-events: auto; }
+    #ticker time { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+    #ticker p { display: inline; margin: 0; }
+    #ticker > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    #toolchip { position: fixed; top: calc(var(--sat) + var(--edge) + 96px); left: calc(var(--sal) + var(--edge)); display: flex; align-items: center; gap: 8px;
+      height: 40px; padding: 0 4px 0 12px; border-radius: 20px; max-width: min(380px, 60vw); color: #f0d58c; border-color: rgba(217, 180, 90, 0.35); }
+    #toolchip-text { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #toolchip .icon-btn { width: 32px; height: 32px; color: var(--text); }
+
+    #toast { position: fixed; left: 50%; bottom: calc(var(--sab) + var(--edge) + 62px); transform: translate(-50%, 6px); padding: 8px 14px; border-radius: 14px;
+      font-size: 12.5px; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 86vw; text-align: center; }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* bottom bar */
+    #bottombar { position: fixed; bottom: calc(var(--sab) + var(--edge)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+      height: 52px; padding: 0 6px; border-radius: 26px; white-space: nowrap; }
+    .btn { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px 0 11px; border-radius: 20px; font-weight: 600; font-size: 13px; }
+    .btn:active, .btn.on { background: rgba(255, 255, 255, 0.07); }
+    .btn.on { color: #f0d58c; }
+    .btn.primary { background: var(--gold); color: #17130a; }
+    .btn.primary:active { background: #e8c56a; }
+    #date { min-width: 96px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
+    .seg { display: flex; background: rgba(255, 255, 255, 0.05); border-radius: 20px; padding: 3px; }
+    .seg button { width: 38px; height: 34px; border-radius: 17px; font-weight: 650; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .seg button.on { background: var(--gold-soft); color: #f0d58c; }
+    .sep { width: 1px; height: 26px; background: var(--glass-line); }
+    #modepop { position: fixed; bottom: calc(var(--sab) + var(--edge) + 60px); left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, auto);
+      gap: 4px; padding: 5px; border-radius: 18px; }
+    .mode { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; padding: 9px 4px 8px; border-radius: 13px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+    .mode.on { background: var(--gold-soft); color: #f0d58c; }
+    .mode:active { background: rgba(255, 255, 255, 0.07); }
+
+    /* drawer */
+    #drawer { position: fixed; top: calc(var(--sat) + var(--edge)); bottom: calc(var(--sab) + var(--edge)); right: calc(var(--sar) + var(--edge));
+      width: min(344px, 46vw); border-radius: 20px; display: flex; flex-direction: column; overflow: hidden;
+      transform: translateX(calc(100% + 30px)); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+    #drawer.open { transform: none; }
+    .drawer-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 8px; }
+    .tabs { display: flex; flex: 1; gap: 2px; background: rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 3px; }
+    .tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 13px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .tabs button.on { background: var(--gold-soft); color: #f0d58c; }
+    #drawer section { flex: 1; overflow-y: auto; padding: 4px 10px 12px; touch-action: pan-y; overscroll-behavior: contain; }
+    #tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 70px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.045); font-size: 11.5px; font-weight: 600; color: #cfd7df; text-align: center; padding: 0 4px; }
+    .tool.on { background: var(--gold-soft); color: #f0d58c; box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.4); }
+    .tool:active { background: rgba(255, 255, 255, 0.09); }
+    .sub-h { margin: 14px 2px 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+    .row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .row-btns .btn { background: rgba(255, 255, 255, 0.05); height: 36px; font-size: 12px; }
+    #perf { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin: 4px 2px; }
+    .legend { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin: 0 2px; }
+    .legend b { color: var(--text); font-weight: 600; }
+
+    #history-list, #rank-list { list-style: none; margin: 0; padding: 0; }
+    #history-list li { display: flex; gap: 9px; padding: 8px 4px; border-bottom: 1px solid var(--glass-line); cursor: pointer; }
+    #history-list li:active { background: rgba(255, 255, 255, 0.04); }
+    .dot { width: 9px; height: 9px; border-radius: 3px; flex: none; margin-top: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+    #history-list time { display: block; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    #history-list p { margin: 1px 0 0; font-size: 12.5px; }
+    #rank-list li { display: grid; grid-template-columns: 22px 28px 1fr auto auto; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--glass-line); cursor: pointer; }
+    #rank-list li.on { background: var(--gold-soft); border-radius: 8px; }
+    #rank-list .rk { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; font-size: 11.5px; }
+    #rank-list .fl svg { display: block; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); }
+    #rank-list .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    #rank-list .vl { font-variant-numeric: tabular-nums; font-size: 12px; }
+    #rank-list .dim { color: var(--muted); min-width: 44px; text-align: right; }
+
+    /* editor */
+    #editor { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4, 8, 14, 0.45); pointer-events: auto; }
+    .card { width: min(430px, 92vw); max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 20px; padding: 14px; touch-action: pan-y; }
+    .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .card-head .flag { width: 42px; height: 28px; }
+    #ed-name { flex: 1; min-width: 0; height: 38px; border-radius: 12px; border: 1px solid var(--glass-line); background: rgba(255, 255, 255, 0.05);
+      color: var(--text); font: 600 15px system-ui, sans-serif; padding: 0 12px; user-select: text; -webkit-user-select: text; }
+    .field { display: grid; grid-template-columns: 92px 1fr 52px; align-items: center; gap: 10px; margin: 10px 0; }
+    .field label { color: var(--muted); font-size: 12px; }
+    .field output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    input[type=range] { width: 100%; accent-color: var(--gold); height: 28px; }
+    input[type=color] { width: 100%; height: 30px; border: 0; background: none; padding: 0; }
+    #ed-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+    #ed-stats div { background: rgba(255, 255, 255, 0.04); border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; }
+    #ed-stats span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    #ed-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    /* loading */
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #1b3452 0%, #0c1826 75%);
+      z-index: 10; transition: opacity .5s; pointer-events: auto; }
+    #loading.done { opacity: 0; pointer-events: none; }
+    .load-box { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .load-title { font-size: 26px; font-weight: 750; letter-spacing: 0.04em; color: #fff;
+      text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 0 #000; }
+    .spinner { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.12); border-top-color: var(--gold); animation: spin .9s linear infinite; }
+    #loading-text { color: var(--muted); font-size: 12.5px; max-width: 80vw; text-align: center; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 760px) {
+      .stat.land, #date { display: none; }
+      .btn .lbl-wide { display: none; }
+      .btn { padding: 0 11px; }
+      .insp-main { max-width: 170px; }
+    }
+    @media (max-height: 380px) {
+      :root { --edge: 6px; }
+      #inspector { height: 42px; }
+      #bottombar { height: 46px; }
+      .btn { height: 36px; }
+      .seg button { height: 30px; width: 34px; }
+      #toast { bottom: calc(var(--sab) + var(--edge) + 54px); }
+      #modepop { bottom: calc(var(--sab) + var(--edge) + 52px); }
+    }
+    @media (orientation: portrait) {
+      #drawer { width: auto; left: calc(var(--sal) + var(--edge)); top: auto; height: 62dvh; bottom: calc(var(--sab) + var(--edge) + 60px);
+        transform: translateY(calc(100% + 90px)); }
+      #drawer.open { transform: none; }
+      .stat.str { display: none; }
+      #toolchip { max-width: 80vw; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="map" aria-label="World map"></canvas>
+
+  <div id="hud">
+    <div id="topbar">
+      <div id="inspector" class="glass" role="button" aria-label="Country inspector">
+        <div id="insp-flag" class="flag"></div>
+        <div class="insp-main">
+          <div id="insp-name">World</div>
+          <div id="insp-sub">Loading…</div>
+        </div>
+        <div class="stat"><span class="lbl">Power</span><b id="insp-power">—</b></div>
+        <div class="stat str"><span class="lbl">Strength</span><b id="insp-strength">—</b></div>
+        <div class="stat land"><span class="lbl">Land</span><b id="insp-land">—</b></div>
+        <button id="insp-edit" class="icon-btn" data-icon="edit" data-size="18" aria-label="Edit country" disabled></button>
+      </div>
+      <div id="ticker" class="glass" role="status"></div>
+    </div>
+
+    <div id="toolchip" class="glass hidden">
+      <span id="toolchip-icon"></span>
+      <span id="toolchip-text"></span>
+      <button id="toolchip-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Stop using tool"></button>
+    </div>
+
+    <div id="toast" class="glass" role="status"></div>
+
+    <div id="modepop" class="glass hidden"></div>
+
+    <div id="bottombar" class="glass">
+      <button id="btn-play" class="btn primary" aria-label="Start or pause"><span id="play-label">Start</span></button>
+      <div id="date">1 Jan 2027</div>
+      <div class="seg" id="speed" role="group" aria-label="Speed">
+        <button data-speed="1" class="on">1x</button>
+        <button data-speed="2">2x</button>
+        <button data-speed="4">4x</button>
+        <button data-speed="8">8x</button>
+      </div>
+      <div class="sep"></div>
+      <button id="btn-mode" class="btn" data-icon="layers" aria-label="Map mode"><span id="mode-label" class="lbl-wide">Political</span></button>
+      <button id="btn-drawer" class="btn" data-icon="wand" aria-label="God mode and history"><span class="lbl-wide">God Mode</span></button>
+    </div>
+
+    <aside id="drawer" class="glass" aria-label="God mode, history and ranking">
+      <div class="drawer-head">
+        <div class="tabs">
+          <button data-tab="god" data-icon="wand" data-size="16">God Mode</button>
+          <button data-tab="history" data-icon="clock" data-size="16">History</button>
+          <button data-tab="rank" data-icon="bars" data-size="16">Ranking</button>
+        </div>
+        <button id="drawer-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Close"></button>
+      </div>
+      <section id="tab-god">
+        <div id="tool-grid"></div>
+        <div class="sub-h">How it works</div>
+        <p class="legend">Pick <b>Inspect</b> and tap a country to select it. <b>Paint</b>, <b>Declare war</b> and <b>Make peace</b> act for the selected country. Gold <b>&gt;&gt;&gt;</b> chevrons mark advancing fronts; mountains slow them, plains allow blitzes.</p>
+        <div class="sub-h">World</div>
+        <div class="row-btns">
+          <button class="btn" id="btn-newworld" data-icon="refill" data-size="16">New world</button>
+        </div>
+        <div class="sub-h">Performance</div>
+        <div id="perf">measuring…</div>
+      </section>
+      <section id="tab-history" class="hidden"><ol id="history-list"></ol></section>
+      <section id="tab-rank" class="hidden"><ol id="rank-list"></ol></section>
+    </aside>
+
+    <div id="editor" class="hidden">
+      <div class="card glass" role="dialog" aria-label="Edit country">
+        <div class="card-head">
+          <div id="ed-flag" class="flag"></div>
+          <input id="ed-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Country name">
+          <button id="ed-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Close"></button>
+        </div>
+        <div class="field"><label for="ed-strength">Strength</label><input id="ed-strength" type="range" min="0.25" max="5" step="0.05"><output id="ed-strength-val"></output></div>
+        <div class="field"><label for="ed-aggr">Aggression</label><input id="ed-aggr" type="range" min="0" max="1" step="0.01"><output id="ed-aggr-val"></output></div>
+        <div class="field"><label for="ed-color">Map colour</label><input id="ed-color" type="color"><output></output></div>
+        <div id="ed-stats"></div>
+        <div class="row-btns">
+          <button class="btn" id="ed-refill" data-icon="refill" data-size="16">Refill army</button>
+          <button class="btn" id="ed-revolt" data-icon="flame" data-size="16">Start revolt</button>
+          <button class="btn" id="ed-peace" data-icon="shield" data-size="16">Peace with all</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading">
+      <div class="load-box">
+        <div class="load-title">Hearts of 67</div>
+        <div class="spinner"></div>
+        <div id="loading-text">Loading world map…</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

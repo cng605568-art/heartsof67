@@ -1,0 +1,1027 @@
+// map.js
+// World geometry (offline TopoJSON), Miller projection, territory rasterization onto the
+// 640x360 ownership grid, procedural terrain, the camera and the Canvas2D map renderer.
+
+export const GRID_W = 640;
+export const GRID_H = 360;
+export const GRID_N = GRID_W * GRID_H;
+export const WATER = 0xffff;
+export const ICE = 0xfffe;
+export const NATION_LIMIT = 0xfff0;
+
+export const TER = {
+  WATER: 0, PLAINS: 1, FOREST: 2, JUNGLE: 3, HILLS: 4,
+  MOUNTAIN: 5, DESERT: 6, TUNDRA: 7, GLACIER: 8, ICE: 9,
+};
+
+// def  = defender multiplier, move = how fast an attacker can push through.
+// shade = very light relief tint used in the political map so mountains read without
+// breaking the solid Ages-of-Conflict colour fill.
+export const TERRAIN = [
+  { name: 'Ocean', def: 1.0, move: 0.0, shade: 1.0, rgb: [22, 44, 70] },
+  { name: 'Plains', def: 1.0, move: 1.0, shade: 1.0, rgb: [150, 174, 108] },
+  { name: 'Forest', def: 1.25, move: 0.75, shade: 1.0, rgb: [88, 128, 78] },
+  { name: 'Jungle', def: 1.5, move: 0.5, shade: 1.0, rgb: [54, 110, 64] },
+  { name: 'Hills', def: 1.5, move: 0.62, shade: 0.972, rgb: [170, 154, 106] },
+  { name: 'Mountains', def: 2.6, move: 0.3, shade: 0.93, rgb: [134, 122, 112] },
+  { name: 'Desert', def: 1.1, move: 0.6, shade: 1.0, rgb: [222, 200, 142] },
+  { name: 'Tundra', def: 1.2, move: 0.55, shade: 1.0, rgb: [178, 190, 172] },
+  { name: 'Glacier', def: 2.0, move: 0.2, shade: 1.03, rgb: [232, 238, 242] },
+  { name: 'Ice Shelf', def: 9.0, move: 0.0, shade: 1.0, rgb: [226, 232, 237] },
+];
+
+const OCEAN_HEX = '#162c46';
+const ICE_RGBA = packRGB(222, 229, 235);
+
+// ---------------------------------------------------------------------------
+// Projection: Miller cylindrical, 84N at the top edge, 640 cells for 360 degrees.
+// ---------------------------------------------------------------------------
+const DEG = Math.PI / 180;
+const LAT_TOP = 84;
+const KX = GRID_W / 360;
+const RAD = GRID_W / (2 * Math.PI);
+
+function millerY(lat) {
+  const l = Math.max(-89.5, Math.min(89.5, lat));
+  return 1.25 * Math.log(Math.tan(Math.PI / 4 + 0.4 * l * DEG));
+}
+const Y_TOP = millerY(LAT_TOP);
+
+export function project(lon, lat) {
+  return [(lon + 180) * KX, (Y_TOP - millerY(lat)) * RAD];
+}
+export function unprojectLat(y) {
+  const m = Y_TOP - y / RAD;
+  return (Math.atan(Math.exp(m / 1.25)) - Math.PI / 4) / 0.4 / DEG;
+}
+export function unproject(x, y) {
+  return [x / KX - 180, unprojectLat(y)];
+}
+export function cellOf(lon, lat) {
+  const [x, y] = project(lon, lat);
+  const cx = Math.floor(x), cy = Math.floor(y);
+  if (cx < 0 || cy < 0 || cx >= GRID_W || cy >= GRID_H) return -1;
+  return cy * GRID_W + cx;
+}
+export function cellLonLat(i) {
+  return unproject((i % GRID_W) + 0.5, Math.floor(i / GRID_W) + 0.5);
+}
+
+export function packRGB(r, g, b) {
+  return ((255 << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0;
+}
+
+// ---------------------------------------------------------------------------
+// TopoJSON decoding
+// ---------------------------------------------------------------------------
+function decodeArcs(topo) {
+  const [sx, sy] = topo.transform.scale;
+  const [tx, ty] = topo.transform.translate;
+  return topo.arcs.map((arc) => {
+    let x = 0, y = 0;
+    const out = new Array(arc.length);
+    for (let k = 0; k < arc.length; k++) {
+      x += arc[k][0];
+      y += arc[k][1];
+      out[k] = [x * sx + tx, y * sy + ty];
+    }
+    return out;
+  });
+}
+
+function ringLonLat(arcs, refs) {
+  const pts = [];
+  for (const ref of refs) {
+    const arc = ref < 0 ? arcs[~ref].slice().reverse() : arcs[ref];
+    for (let k = pts.length ? 1 : 0; k < arc.length; k++) pts.push(arc[k]);
+  }
+  return pts;
+}
+
+function geometryPolygons(arcs, geom) {
+  if (!geom) return [];
+  if (geom.type === 'Polygon') return [geom.arcs.map((r) => ringLonLat(arcs, r))];
+  if (geom.type === 'MultiPolygon') return geom.arcs.map((p) => p.map((r) => ringLonLat(arcs, r)));
+  if (geom.type === 'GeometryCollection') return geom.geometries.flatMap((g) => geometryPolygons(arcs, g));
+  return [];
+}
+
+// Natural Earth rings that cross the antimeridian jump from +180 to -180. Unwrap them
+// into one continuous ring; rings that circle a pole (Antarctica) are closed along the pole.
+function unwrapRing(ring) {
+  const out = [[ring[0][0], ring[0][1]]];
+  let off = 0, latSum = ring[0][1];
+  for (let k = 1; k < ring.length; k++) {
+    let lon = ring[k][0] + off;
+    const prev = out[k - 1][0];
+    if (lon - prev > 180) { off -= 360; lon -= 360; } else if (lon - prev < -180) { off += 360; lon += 360; }
+    out.push([lon, ring[k][1]]);
+    latSum += ring[k][1];
+  }
+  const total = out[out.length - 1][0] - out[0][0];
+  if (Math.abs(total) > 180) {
+    const poleLat = latSum / out.length < 0 ? -89.5 : 89.5;
+    out.push([out[out.length - 1][0], poleLat], [out[0][0], poleLat], [out[0][0], out[0][1]]);
+  }
+  return out;
+}
+
+function projectPolygon(poly) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const rings = poly.map((ring) => {
+    const u = unwrapRing(ring);
+    const f = new Float64Array(u.length * 2);
+    for (let k = 0; k < u.length; k++) {
+      const [x, y] = project(u[k][0], u[k][1]);
+      f[k * 2] = x; f[k * 2 + 1] = y;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    return f;
+  });
+  return { rings, minX, maxX, minY, maxY };
+}
+
+function shiftPolygon(p, dx) {
+  return {
+    rings: p.rings.map((r) => { const f = new Float64Array(r); for (let k = 0; k < f.length; k += 2) f[k] += dx; return f; }),
+    minX: p.minX + dx, maxX: p.maxX + dx, minY: p.minY, maxY: p.maxY,
+  };
+}
+
+// A polygon that hangs over the left/right edge is also drawn shifted by one world width.
+function expandCopies(polys) {
+  const out = [];
+  for (const p of polys) {
+    if (p.maxX > 0 && p.minX < GRID_W) out.push(p);
+    if (p.maxX > GRID_W) out.push(shiftPolygon(p, -GRID_W));
+    if (p.minX < 0) out.push(shiftPolygon(p, GRID_W));
+  }
+  return out;
+}
+
+function ringArea(r) {
+  let a = 0;
+  for (let k = 0; k + 3 < r.length; k += 2) a += r[k] * r[k + 3] - r[k + 2] * r[k + 1];
+  return a / 2;
+}
+
+function polygonsCentroid(polys) {
+  let best = null, bestA = -1;
+  for (const p of polys) {
+    const a = Math.abs(ringArea(p.rings[0]));
+    if (a > bestA && p.maxX > 0 && p.minX < GRID_W) { bestA = a; best = p.rings[0]; }
+  }
+  if (!best) return [GRID_W / 2, GRID_H / 2];
+  let sx = 0, sy = 0;
+  const n = best.length / 2;
+  for (let k = 0; k < best.length; k += 2) { sx += best[k]; sy += best[k + 1]; }
+  return [sx / n, sy / n];
+}
+
+// Even-odd scanline fill at cell centres.
+export function fillRings(rings, cb) {
+  let minY = Infinity, maxY = -Infinity;
+  for (const r of rings) for (let k = 1; k < r.length; k += 2) { if (r[k] < minY) minY = r[k]; if (r[k] > maxY) maxY = r[k]; }
+  const y0 = Math.max(0, Math.floor(minY));
+  const y1 = Math.min(GRID_H - 1, Math.ceil(maxY));
+  const xs = [];
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    xs.length = 0;
+    for (const r of rings) {
+      const n = r.length;
+      for (let k = 0; k < n; k += 2) {
+        const k2 = (k + 2) % n;
+        const ay = r[k + 1], by = r[k2 + 1];
+        if ((ay <= yc && by > yc) || (by <= yc && ay > yc)) {
+          const ax = r[k], bx = r[k2];
+          xs.push(ax + ((yc - ay) * (bx - ax)) / (by - ay));
+        }
+      }
+    }
+    if (xs.length < 2) continue;
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      let xa = Math.ceil(xs[k] - 0.5), xb = Math.floor(xs[k + 1] - 0.5);
+      if (xa < 0) xa = 0;
+      if (xb > GRID_W - 1) xb = GRID_W - 1;
+      for (let x = xa; x <= xb; x++) cb(y * GRID_W + x);
+    }
+  }
+}
+
+// Conservative pass: every cell an outline passes through.
+function walkRings(rings, cb) {
+  for (const r of rings) {
+    const n = r.length;
+    for (let k = 0; k + 2 < n; k += 2) {
+      const ax = r[k], ay = r[k + 1], bx = r[k + 2], by = r[k + 3];
+      const steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 3) + 1;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = Math.floor(ax + (bx - ax) * t), y = Math.floor(ay + (by - ay) * t);
+        if (x >= 0 && y >= 0 && x < GRID_W && y < GRID_H) cb(y * GRID_W + x);
+      }
+    }
+  }
+}
+
+export async function loadWorld(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);
+  return buildWorld(await res.json());
+}
+
+export function buildWorld(topo) {
+  const arcs = decodeArcs(topo);
+  const territories = [];
+  let icePolys = [];
+  for (const g of topo.objects.countries.geometries) {
+    const name = (g.properties && g.properties.name) || 'Unknown';
+    const polys = expandCopies(geometryPolygons(arcs, g).map(projectPolygon));
+    if (name === 'Antarctica') { icePolys = polys; continue; }
+    territories.push({ name, iso: g.id || '', polys, centroid: polygonsCentroid(polys) });
+  }
+
+  const owner = new Uint16Array(GRID_N).fill(WATER);
+  territories.forEach((t, idx) => { for (const p of t.polys) fillRings(p.rings, (i) => { owner[i] = idx; }); });
+  for (const p of icePolys) fillRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = ICE; });
+  territories.forEach((t, idx) => { for (const p of t.polys) walkRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = idx; }); });
+  for (const p of icePolys) walkRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = ICE; });
+
+  const counts = new Int32Array(territories.length);
+  for (let i = 0; i < GRID_N; i++) if (owner[i] < NATION_LIMIT) counts[owner[i]]++;
+  territories.forEach((t, idx) => {
+    if (counts[idx] > 0) return;
+    const cx = Math.min(GRID_W - 1, Math.max(0, Math.floor(t.centroid[0])));
+    const cy = Math.min(GRID_H - 1, Math.max(0, Math.floor(t.centroid[1])));
+    owner[cy * GRID_W + cx] = idx;
+  });
+
+  const landPolys = expandCopies(geometryPolygons(arcs, topo.objects.land).map(projectPolygon));
+  const landPath = new Path2D();
+  for (const p of landPolys) {
+    for (const r of p.rings) {
+      landPath.moveTo(r[0], r[1]);
+      for (let k = 2; k < r.length; k += 2) landPath.lineTo(r[k], r[k + 1]);
+      landPath.closePath();
+    }
+  }
+
+  const terrain = buildTerrain(owner);
+  const coastal = new Uint8Array(GRID_N);
+  for (let i = 0; i < GRID_N; i++) {
+    if (owner[i] >= NATION_LIMIT) continue;
+    const x = i % GRID_W;
+    if ((x > 0 && owner[i - 1] === WATER) || (x < GRID_W - 1 && owner[i + 1] === WATER) ||
+      (i >= GRID_W && owner[i - GRID_W] === WATER) || (i < GRID_N - GRID_W && owner[i + GRID_W] === WATER)) coastal[i] = 1;
+  }
+  return { territories, owner, terrain, coastal, landPath };
+}
+
+// ---------------------------------------------------------------------------
+// Procedural terrain from hand-placed real-world mountain ranges, deserts and jungles.
+// ---------------------------------------------------------------------------
+function hash2(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y) { return vnoise(x, y) * 0.62 + vnoise(x * 2.13 + 17.1, y * 2.13 + 9.7) * 0.38; }
+
+// [kind, widthDeg, lon,lat, lon,lat, ...]  kind M = mountain core with hills band, H = hills only
+const RANGES = [
+  ['M', 2.4, 72.5, 35.5, 76, 33.6, 79.5, 31, 83, 29.2, 86.5, 28, 90, 27.8, 93, 28.1, 96.5, 28.4],
+  ['M', 2.6, 76, 36.6, 80, 36.1, 84, 35.9, 88, 35.8, 92, 35.4, 96, 34.6, 99, 33.6],
+  ['M', 2.0, 62, 34.5, 66, 34.8, 69.5, 35.6, 72, 36.8, 74.5, 38.4, 76, 37],
+  ['M', 1.9, 69, 41.4, 73, 41.8, 77, 42.2, 80.5, 42.4, 84, 43.1, 88, 43.2, 92, 43, 95.5, 43.3],
+  ['M', 1.6, 84, 50, 88, 49.5, 91, 48, 94, 46.8, 97, 46],
+  ['H', 1.4, 90, 52.4, 96, 52, 102, 51.4, 108, 51.8],
+  ['H', 1.3, 59.4, 68.5, 60.2, 64, 59.2, 60, 58.6, 56, 59, 51.5],
+  ['M', 1.2, 37.4, 44.6, 41, 43.4, 44, 42.7, 47, 41.8, 49.2, 41],
+  ['M', 1.7, 45, 36.6, 47, 34.6, 49, 32.6, 51.5, 30.2, 54, 28.6, 57, 27.6],
+  ['M', 0.9, 49, 36.6, 52, 36, 55, 36.8, 58, 37.3],
+  ['H', 1.4, 29.5, 37.1, 33, 36.9, 36.5, 37.6, 40, 38.6, 43.5, 39.6],
+  ['M', 0.9, 5.8, 44.2, 7, 45.8, 9, 46.4, 11.5, 46.8, 13.5, 47.2, 15.6, 47.4],
+  ['M', 0.6, -1.8, 43.1, 0.5, 42.7, 3, 42.5],
+  ['H', 0.9, 17.5, 49.2, 20, 49.4, 23, 48.9, 25, 47.8, 25.8, 46, 24, 45.4, 22.4, 45.2],
+  ['H', 1.0, 14.6, 45.6, 16.6, 44, 18.6, 43, 20.2, 42, 21.2, 40.5, 22, 39],
+  ['M', 1.5, 6, 59.2, 8, 61.6, 12, 63.6, 15, 66, 18, 68, 21.5, 69.6],
+  ['H', 0.6, 9.6, 44.3, 12, 43.5, 14, 42, 15.6, 40.5, 16.2, 38.8],
+  ['M', 1.3, -9.4, 30.6, -6, 32, -3, 33.4, 0, 34.5, 3, 35.4, 7, 35.9, 9.6, 36],
+  ['H', 1.2, 35, -1, 36.6, -4, 34.8, -9],
+  ['M', 0.9, 27.4, -31, 29.4, -29, 30.6, -27],
+  ['M', 1.6, -153, 62.5, -148, 63.2, -143, 62],
+  ['M', 1.2, -136, 59.5, -131, 56, -127, 53, -122.5, 49.6],
+  ['M', 2.6, -126, 58, -121, 53.5, -116, 49.5, -113, 46, -110, 43.5, -107.5, 40.5, -106.2, 37.5, -106, 34.5, -105.5, 32],
+  ['M', 1.0, -121.5, 48.6, -121.8, 44.5, -121.4, 41, -119.6, 38, -118.3, 35.8],
+  ['M', 1.5, -109.2, 30.6, -106.6, 26, -104.2, 22.6, -101.4, 19.6, -97.6, 17.4],
+  ['H', 1.0, -101, 26.5, -99.6, 22.5, -97.6, 19.6],
+  ['H', 0.9, -92, 15.6, -89, 14.6, -86, 13.6, -84.2, 10.4, -82.8, 8.8],
+  ['H', 1.1, -85.2, 34, -82.4, 36.4, -79.6, 38.6, -76.6, 41, -73.8, 43.6, -70.6, 45.4, -67.6, 47],
+  ['M', 2.4, -73.2, 10.8, -75.2, 7, -76.6, 3, -78.3, 0, -79, -3, -78, -7, -75.4, -11.5, -71.4, -15.4, -68.6, -18, -68.1, -23, -69, -28, -70, -33, -71, -38, -71.8, -43, -73, -48, -73.2, -52],
+  ['H', 1.2, 145.6, -15, 146.6, -20, 148.6, -24, 151, -28, 150.4, -32, 148.8, -36, 146.4, -37.6],
+  ['M', 0.8, 167.6, -46, 170, -43.8, 172.6, -42],
+  ['M', 0.8, 136.4, 35, 137.6, 36.3, 138.6, 37.1, 140, 38.6, 140.8, 40.6],
+  ['M', 2.0, 98.6, 33, 99.4, 29, 100, 26, 101, 23.5],
+  ['H', 0.9, 103.8, 20.2, 105.4, 18, 107, 16, 108, 14],
+  ['H', 1.0, 112.8, 1, 115, 2.6, 116.6, 5.2],
+  ['M', 1.3, 137.6, -4, 141, -5, 144, -6, 146.2, -7.2],
+  ['H', 0.7, 95.4, 5, 98, 2, 100.6, -1, 102.6, -3.6, 104.6, -5.6],
+  ['H', 1.1, 38.8, 25, 40.4, 20, 42.8, 16.2, 44, 14],
+  ['H', 0.6, 56, 25.6, 57.6, 23.6, 59, 22.6],
+  ['H', 1.5, 128, 67, 133, 65, 138, 62],
+  ['H', 1.4, 140, 67.2, 147, 66, 152, 64.4],
+  ['M', 0.8, 158, 52.4, 160, 56, 162, 59],
+  ['M', 1.0, -162, 68.2, -152, 68.4, -142, 69],
+  ['H', 1.2, 124, 42.6, 127.6, 41.2, 129.4, 39],
+  ['H', 1.0, -62.6, 6, -60, 5.2, -57.4, 4.4],
+];
+
+// ['e', type, lon, lat, rxDeg, ryDeg]  or  ['p', type, [lon,lat,...]]
+const AREAS = [
+  ['p', TER.DESERT, [-16, 21, -8, 28, 0, 30.5, 10, 31, 20, 30, 30, 30, 33, 27, 33, 20, 25, 16.5, 15, 16, 5, 16.6, -5, 16.2, -16, 18]],
+  ['p', TER.DESERT, [36, 30, 47, 30, 56, 23.5, 55, 18, 48, 16.8, 42.5, 19, 38.4, 24]],
+  ['p', TER.DESERT, [37, 34.2, 42, 34.6, 46, 31, 40, 29]],
+  ['e', TER.DESERT, 56, 32.6, 4.2, 2.6],
+  ['e', TER.DESERT, 71.4, 27, 3, 2.4],
+  ['e', TER.DESERT, 61, 40.6, 5.6, 3],
+  ['e', TER.DESERT, 83, 39, 6.2, 2.1],
+  ['e', TER.DESERT, 104, 43, 9.4, 2.8],
+  ['p', TER.DESERT, [114.5, -20.5, 125, -17.4, 133, -19, 140, -23, 141, -28, 135, -31, 127, -30.4, 117.5, -28]],
+  ['e', TER.DESERT, 21.4, -23, 5, 4],
+  ['e', TER.DESERT, 15, -22, 1.6, 5],
+  ['e', TER.DESERT, -69.8, -24, 1.4, 5.2],
+  ['e', TER.DESERT, -112, 33, 4, 3],
+  ['e', TER.DESERT, -105, 29.4, 3, 3],
+  ['e', TER.DESERT, -116.6, 40, 3.6, 2.6],
+  ['e', TER.DESERT, 45.6, 7, 4, 3],
+  ['e', TER.JUNGLE, -62, -5, 12.5, 7.5],
+  ['e', TER.JUNGLE, 22, 0, 7.5, 4.6],
+  ['e', TER.JUNGLE, 114, 0.6, 4.2, 3.2],
+  ['e', TER.JUNGLE, 142, -5, 6.4, 3.2],
+  ['e', TER.JUNGLE, 101.5, 1.5, 4, 4],
+  ['e', TER.JUNGLE, -7, 6.4, 5.2, 2.2],
+  ['e', TER.HILLS, 38.6, 10, 3.6, 4.2],
+  ['e', TER.HILLS, -45, -18, 6, 5],
+  ['e', TER.HILLS, 88, 32.8, 9, 3],
+  ['e', TER.HILLS, 98, 47.2, 3.4, 1.6],
+  ['e', TER.HILLS, 55, 32, 5.5, 3.4],
+  ['e', TER.MOUNTAIN, -67.6, -18.4, 2.6, 3.6],
+  ['e', TER.GLACIER, -41, 73.5, 12.5, 9.5],
+];
+
+const PRIORITY = [0, 1, 2, 4, 6, 7, 5, 3, 9, 10];
+
+function buildTerrain(owner) {
+  const terr = new Uint8Array(GRID_N);
+  const latRow = new Float32Array(GRID_H);
+  for (let y = 0; y < GRID_H; y++) latRow[y] = unprojectLat(y + 0.5);
+
+  for (let i = 0; i < GRID_N; i++) {
+    const o = owner[i];
+    if (o === WATER) continue;
+    if (o === ICE) { terr[i] = TER.ICE; continue; }
+    const x = i % GRID_W, y = (i / GRID_W) | 0;
+    const lat = latRow[y];
+    const n = fbm(x / 9, y / 9);
+    let t = TER.PLAINS;
+    if (lat > 64.5 + n * 5 || lat < -52) t = TER.TUNDRA;
+    else if (lat > 49 + n * 6) t = TER.FOREST;
+    else if (Math.abs(lat) < 58 && Math.abs(lat) > 30 && n > 0.66) t = TER.FOREST;
+    terr[i] = t;
+  }
+
+  const set = (i, t) => {
+    if (owner[i] >= NATION_LIMIT) return;
+    if (PRIORITY[t] > PRIORITY[terr[i]]) terr[i] = t;
+  };
+
+  for (const a of AREAS) {
+    if (a[0] === 'e') {
+      const [, t, lon, lat, rx, ry] = a;
+      const [x0, y0] = project(lon - rx, lat + ry);
+      const [x1, y1] = project(lon + rx, lat - ry);
+      for (let y = Math.max(0, Math.floor(y0) - 1); y <= Math.min(GRID_H - 1, Math.ceil(y1) + 1); y++) {
+        for (let x = Math.max(0, Math.floor(x0) - 1); x <= Math.min(GRID_W - 1, Math.ceil(x1) + 1); x++) {
+          const [clon, clat] = unproject(x + 0.5, y + 0.5);
+          const d = ((clon - lon) / rx) ** 2 + ((clat - lat) / ry) ** 2;
+          if (d <= 0.82 + fbm(x / 5 + 3, y / 5 + 7) * 0.36) set(y * GRID_W + x, t);
+        }
+      }
+    } else {
+      const pts = a[2];
+      const ring = new Float64Array(pts.length + 2);
+      for (let k = 0; k < pts.length; k += 2) { const [x, y] = project(pts[k], pts[k + 1]); ring[k] = x; ring[k + 1] = y; }
+      ring[pts.length] = ring[0]; ring[pts.length + 1] = ring[1];
+      fillRings([ring], (i) => { const x = i % GRID_W, y = (i / GRID_W) | 0; if (fbm(x / 6 + 11, y / 6 + 5) > 0.24) set(i, a[1]); });
+    }
+  }
+
+  const stamp = (cx, cy, r, t) => {
+    const ri = Math.ceil(r);
+    for (let dy = -ri; dy <= ri; dy++) {
+      const y = Math.round(cy) + dy;
+      if (y < 0 || y >= GRID_H) continue;
+      for (let dx = -ri; dx <= ri; dx++) {
+        const x = Math.round(cx) + dx;
+        if (x < 0 || x >= GRID_W) continue;
+        if (dx * dx + dy * dy <= r * r) set(y * GRID_W + x, t);
+      }
+    }
+  };
+  for (const rg of RANGES) {
+    const kind = rg[0], w = rg[1] * KX * 0.5;
+    for (let k = 2; k + 3 < rg.length; k += 2) {
+      const [ax, ay] = project(rg[k], rg[k + 1]);
+      const [bx, by] = project(rg[k + 2], rg[k + 3]);
+      const steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 2) + 1;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+        const jitter = 0.75 + fbm(x / 4, y / 4) * 0.5;
+        stamp(x, y, w * 1.75 * jitter, TER.HILLS);
+        if (kind === 'M') stamp(x, y, w * 0.95 * jitter, TER.MOUNTAIN);
+      }
+    }
+  }
+  return terr;
+}
+
+// ---------------------------------------------------------------------------
+// Renderer & camera
+// ---------------------------------------------------------------------------
+const MODE_NEUTRAL = [104, 112, 122];
+const POWER_RAMP = [[242, 232, 190], [228, 176, 92], [196, 98, 58], [128, 40, 52], [70, 22, 44]];
+
+function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function ramp(stops, t) {
+  t = Math.max(0, Math.min(0.9999, t)) * (stops.length - 1);
+  const i = Math.floor(t);
+  return mix(stops[i], stops[i + 1], t - i);
+}
+
+const TILE_W = 32, TILE_H = 30;
+const TILES_X = GRID_W / TILE_W, TILES_Y = GRID_H / TILE_H;
+const LABEL_FONT = '700 PXpx system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+export class MapRenderer {
+  constructor(game, canvas, world) {
+    this.game = game;
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.landPath = world.landPath;
+
+    this.pix = document.createElement('canvas');
+    this.pix.width = GRID_W; this.pix.height = GRID_H;
+    this.pctx = this.pix.getContext('2d');
+    this.img = this.pctx.createImageData(GRID_W, GRID_H);
+    this.buf = new Uint32Array(this.img.data.buffer);
+    this.dx0 = 0; this.dy0 = 0; this.dx1 = GRID_W - 1; this.dy1 = GRID_H - 1;
+
+    this.cam = { x: GRID_W / 2, y: GRID_H / 2, scale: 1 };
+    this.fly = null;
+    this.vw = 1; this.vh = 1; this.dpr = 1;
+    this.dprCap = 3;
+    this.mode = 'political';
+    this.selected = -1;
+    this.cellColor = new Uint32Array(256 * 10);
+    this.needsRepaint = true;
+
+    this.tilePaths = new Array(TILES_X * TILES_Y).fill(null);
+    this.tileDirty = new Uint8Array(TILES_X * TILES_Y).fill(1);
+    this.selPath = null; this.selDirty = true; this.selBuiltAt = 0;
+
+    this.dist = new Uint16Array(GRID_N);
+    this.queue = new Int32Array(GRID_N);
+    this.stamp = new Uint32Array(GRID_N);
+    this.epoch = 1;
+    this.labelSprites = new Map();
+    this.measureCtx = document.createElement('canvas').getContext('2d');
+    this.textAspect = new Map();
+    this.layers = [];
+
+    this.buildOcean();
+  }
+
+  // --- camera ---------------------------------------------------------------
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    this.vw = Math.max(1, rect.width);
+    this.vh = Math.max(1, rect.height);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    this.canvas.width = Math.round(this.vw * this.dpr);
+    this.canvas.height = Math.round(this.vh * this.dpr);
+    this.labelSprites.clear();
+    this.clampCam();
+  }
+  minScale() { return Math.min(this.vw / GRID_W, this.vh / GRID_H) * 0.94; }
+  maxScale() { return 64; }
+  fitCover() {
+    this.cam.scale = Math.max(this.vw / GRID_W, this.vh / GRID_H);
+    this.cam.x = GRID_W / 2;
+    this.cam.y = GRID_H * 0.47;
+    this.clampCam();
+  }
+  clampCam() {
+    const c = this.cam;
+    c.scale = Math.max(this.minScale(), Math.min(this.maxScale(), c.scale));
+    const hw = this.vw / 2 / c.scale, hh = this.vh / 2 / c.scale;
+    c.x = hw * 2 >= GRID_W ? GRID_W / 2 : Math.max(hw, Math.min(GRID_W - hw, c.x));
+    c.y = hh * 2 >= GRID_H ? GRID_H / 2 : Math.max(hh, Math.min(GRID_H - hh, c.y));
+  }
+  screenToWorld(sx, sy) {
+    const c = this.cam;
+    return [c.x + (sx - this.vw / 2) / c.scale, c.y + (sy - this.vh / 2) / c.scale];
+  }
+  worldToScreen(wx, wy) {
+    const c = this.cam;
+    return [(wx - c.x) * c.scale + this.vw / 2, (wy - c.y) * c.scale + this.vh / 2];
+  }
+  screenToCell(sx, sy) {
+    const [wx, wy] = this.screenToWorld(sx, sy);
+    const x = Math.floor(wx), y = Math.floor(wy);
+    if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return -1;
+    return y * GRID_W + x;
+  }
+  panBy(dx, dy) {
+    this.cam.x -= dx / this.cam.scale;
+    this.cam.y -= dy / this.cam.scale;
+    this.fly = null;
+    this.clampCam();
+  }
+  zoomAt(f, sx, sy) {
+    const [wx, wy] = this.screenToWorld(sx, sy);
+    this.cam.scale *= f;
+    this.clampCam();
+    this.cam.x = wx - (sx - this.vw / 2) / this.cam.scale;
+    this.cam.y = wy - (sy - this.vh / 2) / this.cam.scale;
+    this.fly = null;
+    this.clampCam();
+  }
+  flyTo(wx, wy, scale) {
+    this.fly = { x: wx, y: wy, scale: Math.max(this.cam.scale, scale || this.cam.scale) };
+  }
+  updateCamera(dt) {
+    if (!this.fly) return;
+    const k = 1 - Math.exp(-dt * 6);
+    const c = this.cam, f = this.fly;
+    c.x += (f.x - c.x) * k;
+    c.y += (f.y - c.y) * k;
+    c.scale *= Math.pow(f.scale / c.scale, k);
+    this.clampCam();
+    if (Math.abs(f.x - c.x) < 0.05 && Math.abs(f.y - c.y) < 0.05 && Math.abs(f.scale / c.scale - 1) < 0.01) this.fly = null;
+  }
+
+  // --- colours ----------------------------------------------------------------
+  setMode(mode) { this.mode = mode; this.needsRepaint = true; }
+  setSelected(id) {
+    if (this.selected === id) return;
+    this.selected = id;
+    this.selDirty = true;
+    this.needsRepaint = true;
+  }
+  nationBase(n) {
+    const g = this.game;
+    let c = n.color;
+    if (this.mode === 'political') {
+      if (n.overlord >= 0 && g.nations[n.overlord]) c = mix(c, g.nations[n.overlord].color, 0.42);
+    } else if (this.mode === 'alliance') {
+      const lead = n.overlord >= 0 && g.nations[n.overlord] ? g.nations[n.overlord] : n;
+      c = lead.alliance ? mix(lead.alliance.color, n.color, 0.14) : mix(MODE_NEUTRAL, n.color, 0.16);
+    } else if (this.mode === 'power') {
+      c = ramp(POWER_RAMP, Math.log10(n.manpower + 10) / 6.3);
+    }
+    if (n.id === this.selected) c = mix(c, [255, 255, 255], 0.2);
+    return c;
+  }
+  refreshNationColor(id) {
+    const need = (id + 1) * 10;
+    if (need > this.cellColor.length) {
+      const grown = new Uint32Array(Math.max(need, this.cellColor.length * 2));
+      grown.set(this.cellColor);
+      this.cellColor = grown;
+    }
+    const n = this.game.nations[id];
+    const base = this.nationBase(n);
+    for (let t = 0; t < 10; t++) {
+      let r, g, b;
+      if (this.mode === 'terrain') {
+        const tc = TERRAIN[t].rgb;
+        const k = n.id === this.selected ? 0.25 : 0;
+        r = tc[0] + (255 - tc[0]) * k; g = tc[1] + (255 - tc[1]) * k; b = tc[2] + (255 - tc[2]) * k;
+      } else {
+        const s = TERRAIN[t].shade;
+        r = base[0] * s; g = base[1] * s; b = base[2] * s;
+      }
+      this.cellColor[id * 10 + t] = packRGB(Math.min(255, r) | 0, Math.min(255, g) | 0, Math.min(255, b) | 0);
+    }
+  }
+  repaintAll() {
+    const g = this.game;
+    for (let id = 0; id < g.nations.length; id++) this.refreshNationColor(id);
+    const { owner, terrain } = g;
+    const buf = this.buf, cc = this.cellColor;
+    for (let i = 0; i < GRID_N; i++) {
+      const o = owner[i];
+      buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : cc[o * 10 + terrain[i]];
+    }
+    this.dx0 = 0; this.dy0 = 0; this.dx1 = GRID_W - 1; this.dy1 = GRID_H - 1;
+    this.needsRepaint = false;
+  }
+  onCellChanged(i, oldOwner, newOwner) {
+    const o = this.game.owner[i];
+    if (o < NATION_LIMIT && (o + 1) * 10 > this.cellColor.length) this.refreshNationColor(o);
+    this.buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : this.cellColor[o * 10 + this.game.terrain[i]];
+    const x = i % GRID_W, y = (i / GRID_W) | 0;
+    if (x < this.dx0) this.dx0 = x; if (x > this.dx1) this.dx1 = x;
+    if (y < this.dy0) this.dy0 = y; if (y > this.dy1) this.dy1 = y;
+    const tx = (x / TILE_W) | 0, ty = (y / TILE_H) | 0;
+    this.tileDirty[ty * TILES_X + tx] = 1;
+    if (x % TILE_W === 0 && tx > 0) this.tileDirty[ty * TILES_X + tx - 1] = 1;
+    if (y % TILE_H === 0 && ty > 0) this.tileDirty[(ty - 1) * TILES_X + tx] = 1;
+    if (oldOwner === this.selected || newOwner === this.selected) this.selDirty = true;
+  }
+  markAllTilesDirty() { this.tileDirty.fill(1); this.selDirty = true; }
+
+  // --- static layers ------------------------------------------------------------
+  buildOcean() {
+    const S = 2;
+    const c = document.createElement('canvas');
+    c.width = GRID_W * S; c.height = GRID_H * S;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, c.height);
+    g.addColorStop(0, '#12253a');
+    g.addColorStop(0.45, OCEAN_HEX);
+    g.addColorStop(1, '#13283f');
+    x.fillStyle = g;
+    x.fillRect(0, 0, c.width, c.height);
+    x.strokeStyle = 'rgba(170, 200, 230, 0.055)';
+    x.lineWidth = 1;
+    x.beginPath();
+    for (let lon = -150; lon <= 150; lon += 30) { const px = project(lon, 0)[0] * S; x.moveTo(px, 0); x.lineTo(px, c.height); }
+    for (let lat = -60; lat <= 60; lat += 30) { const py = project(0, lat)[1] * S; x.moveTo(0, py); x.lineTo(c.width, py); }
+    x.stroke();
+    x.save();
+    x.scale(S, S);
+    x.lineJoin = 'round';
+    x.filter = 'blur(5px)';
+    x.strokeStyle = 'rgba(64, 108, 148, 0.55)';
+    x.lineWidth = 5;
+    x.stroke(this.landPath);
+    x.filter = 'blur(1.5px)';
+    x.strokeStyle = 'rgba(92, 138, 178, 0.42)';
+    x.lineWidth = 1.6;
+    x.stroke(this.landPath);
+    x.restore();
+    this.ocean = c;
+  }
+
+  buildTile(t) {
+    const { owner } = this.game;
+    const tx = t % TILES_X, ty = (t / TILES_X) | 0;
+    const x0 = tx * TILE_W, y0 = ty * TILE_H, x1 = x0 + TILE_W, y1 = y0 + TILE_H;
+    const p = new Path2D();
+    let segs = 0;
+    for (let x = x0; x < x1; x++) {
+      if (x + 1 >= GRID_W) break;
+      let run = -1;
+      for (let y = y0; y <= y1; y++) {
+        let edge = false;
+        if (y < y1) {
+          const i = y * GRID_W + x;
+          const a = owner[i], b = owner[i + 1];
+          edge = a !== b && a !== WATER && b !== WATER;
+        }
+        if (edge && run < 0) run = y;
+        else if (!edge && run >= 0) { p.moveTo(x + 1, run); p.lineTo(x + 1, y); run = -1; segs++; }
+      }
+    }
+    for (let y = y0; y < y1; y++) {
+      if (y + 1 >= GRID_H) break;
+      let run = -1;
+      for (let x = x0; x <= x1; x++) {
+        let edge = false;
+        if (x < x1) {
+          const i = y * GRID_W + x;
+          const a = owner[i], b = owner[i + GRID_W];
+          edge = a !== b && a !== WATER && b !== WATER;
+        }
+        if (edge && run < 0) run = x;
+        else if (!edge && run >= 0) { p.moveTo(run, y + 1); p.lineTo(x, y + 1); run = -1; segs++; }
+      }
+    }
+    this.tilePaths[t] = segs ? p : null;
+    this.tileDirty[t] = 0;
+  }
+
+  buildSelection() {
+    const id = this.selected;
+    this.selDirty = false;
+    this.selBuiltAt = performance.now();
+    if (id < 0) { this.selPath = null; return; }
+    const { owner } = this.game;
+    const p = new Path2D();
+    let any = false;
+    for (let y = 0; y < GRID_H; y++) {
+      for (let x = 0; x < GRID_W; x++) {
+        const i = y * GRID_W + x;
+        const inside = owner[i] === id;
+        if (x + 1 < GRID_W && inside !== (owner[i + 1] === id)) { p.moveTo(x + 1, y); p.lineTo(x + 1, y + 1); any = true; }
+        if (y + 1 < GRID_H && inside !== (owner[i + GRID_W] === id)) { p.moveTo(x, y + 1); p.lineTo(x + 1, y + 1); any = true; }
+      }
+    }
+    this.selPath = any ? p : null;
+  }
+
+  // --- labels -------------------------------------------------------------------
+  aspectOf(text) {
+    let a = this.textAspect.get(text);
+    if (a === undefined) {
+      this.measureCtx.font = LABEL_FONT.replace('PX', '100');
+      a = this.measureCtx.measureText(text).width / 100 + 0.06;
+      this.textAspect.set(text, a);
+    }
+    return a;
+  }
+
+  // Distance transform + per-nation principal axis to fit rotated labels inside territories.
+  computeLabels() {
+    const g = this.game;
+    const { owner } = g;
+    const dist = this.dist;
+    const W = GRID_W, H = GRID_H;
+    for (let i = 0; i < GRID_N; i++) {
+      const o = owner[i];
+      if (o >= NATION_LIMIT) { dist[i] = 0; continue; }
+      const x = i % W;
+      const border = x === 0 || x === W - 1 || i < W || i >= GRID_N - W ||
+        owner[i - 1] !== o || owner[i + 1] !== o || owner[i - W] !== o || owner[i + W] !== o;
+      dist[i] = border ? 2 : 60000;
+    }
+    for (let y = 1; y < H; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        let d = dist[i];
+        if (d <= 2) continue;
+        const a = dist[i - 1] + 2, b = dist[i - W] + 2, c = dist[i - W - 1] + 3, e = dist[i - W + 1] + 3;
+        if (a < d) d = a; if (b < d) d = b; if (c < d) d = c; if (e < d) d = e;
+        dist[i] = d;
+      }
+    }
+    for (let y = H - 2; y >= 0; y--) {
+      for (let x = W - 2; x >= 1; x--) {
+        const i = y * W + x;
+        let d = dist[i];
+        if (d <= 2) continue;
+        const a = dist[i + 1] + 2, b = dist[i + W] + 2, c = dist[i + W + 1] + 3, e = dist[i + W - 1] + 3;
+        if (a < d) d = a; if (b < d) d = b; if (c < d) d = c; if (e < d) d = e;
+        dist[i] = d;
+      }
+    }
+    const nN = g.nations.length;
+    const bestD = new Int32Array(nN).fill(-1);
+    const bestI = new Int32Array(nN).fill(-1);
+    for (let i = 0; i < GRID_N; i++) {
+      const o = owner[i];
+      if (o < NATION_LIMIT && dist[i] > bestD[o]) { bestD[o] = dist[i]; bestI[o] = i; }
+    }
+    const q = this.queue, st = this.stamp;
+    for (const n of g.nations) {
+      if (!n.alive || bestI[n.id] < 0) { n.label = null; continue; }
+      const id = n.id;
+      this.epoch++;
+      if (this.epoch > 0xfffffff0) { st.fill(0); this.epoch = 1; }
+      const ep = this.epoch;
+      let head = 0, tail = 0;
+      q[tail++] = bestI[id]; st[bestI[id]] = ep;
+      let cnt = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+      while (head < tail) {
+        const i = q[head++];
+        const x = i % W, y = (i / W) | 0;
+        cnt++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+        if (x > 0 && owner[i - 1] === id && st[i - 1] !== ep) { st[i - 1] = ep; q[tail++] = i - 1; }
+        if (x < W - 1 && owner[i + 1] === id && st[i + 1] !== ep) { st[i + 1] = ep; q[tail++] = i + 1; }
+        if (y > 0 && owner[i - W] === id && st[i - W] !== ep) { st[i - W] = ep; q[tail++] = i - W; }
+        if (y < H - 1 && owner[i + W] === id && st[i + W] !== ep) { st[i + W] = ep; q[tail++] = i + W; }
+      }
+      const mx = sx / cnt + 0.5, my = sy / cnt + 0.5;
+      const vxx = sxx / cnt - (mx - 0.5) ** 2 + 1 / 12;
+      const vyy = syy / cnt - (my - 0.5) ** 2 + 1 / 12;
+      const vxy = sxy / cnt - (mx - 0.5) * (my - 0.5);
+      let ang = 0.5 * Math.atan2(2 * vxy, vxx - vyy);
+      const tr = vxx + vyy, det = vxx * vyy - vxy * vxy;
+      const disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+      const l1 = tr / 2 + disc, l2 = Math.max(0.08, tr / 2 - disc);
+      let L = Math.sqrt(12 * l1), Wd = Math.sqrt(12 * l2);
+      const dmax = bestD[id] / 2;
+      const ai = bestI[id];
+      const ax = (ai % W) + 0.5, ay = ((ai / W) | 0) + 0.5;
+      if (L / Wd < 1.3) { ang = 0; L = Math.min(L, Wd) * 1.05; }
+      if (ang > Math.PI / 2) ang -= Math.PI;
+      if (ang < -Math.PI / 2) ang += Math.PI;
+      ang = Math.max(-1.15, Math.min(1.15, ang));
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const along = (mx - ax) * ux + (my - ay) * uy;
+      let px = ax + ux * along, py = ay + uy * along;
+      const pi = Math.floor(py) * W + Math.floor(px);
+      if (!(pi >= 0 && pi < GRID_N && owner[pi] === id && dist[pi] >= Math.max(2, bestD[id] * 0.45))) { px = ax; py = ay; }
+      const aspect = this.aspectOf(n.short || n.name);
+      const size = Math.min((0.8 * L) / aspect, 1.1 * dmax + 0.4, 0.8 * Wd + 0.3);
+      n.label = { x: px, y: py, angle: ang, size: Math.max(0, size) };
+    }
+  }
+
+  labelSprite(text, px) {
+    const dpr = this.dpr;
+    const font = LABEL_FONT.replace('PX', px.toFixed(1));
+    const m = this.measureCtx;
+    m.font = font;
+    const tw = m.measureText(text).width;
+    const lw = Math.max(2.2, px * 0.2);
+    const w = Math.ceil(tw + lw * 2 + 4), h = Math.ceil(px * 1.35 + lw * 2);
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
+    const x = c.getContext('2d');
+    x.scale(dpr, dpr);
+    x.font = font;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.lineJoin = 'round';
+    x.miterLimit = 2;
+    x.lineWidth = lw;
+    x.strokeStyle = 'rgba(0,0,0,0.95)';
+    x.strokeText(text, w / 2, h / 2 + px * 0.04);
+    x.fillStyle = '#ffffff';
+    x.fillText(text, w / 2, h / 2 + px * 0.04);
+    return { canvas: c, px, w, h, text };
+  }
+
+  drawLabels(ctx) {
+    const g = this.game, s = this.cam.scale, dpr = this.dpr;
+    let regen = 0;
+    for (const n of g.nations) {
+      if (!n.alive || !n.label) continue;
+      let px = n.label.size * s;
+      if (px < 7.5) continue;
+      const alpha = Math.min(1, (px - 7.5) / 2);
+      px = Math.min(px, 50);
+      const [sx, sy] = this.worldToScreen(n.label.x, n.label.y);
+      const text = n.short || n.name;
+      const reach = px * this.aspectOf(text) * 0.6 + 20;
+      if (sx < -reach || sy < -reach || sx > this.vw + reach || sy > this.vh + reach) continue;
+      let spr = this.labelSprites.get(n.id);
+      const stale = !spr || spr.text !== text;
+      if (stale || (Math.abs(spr.px - px) / px > 0.16 && regen < 8)) {
+        if (!stale || regen < 14) { spr = this.labelSprite(text, px); this.labelSprites.set(n.id, spr); regen++; }
+      }
+      if (!spr) continue;
+      const k = px / spr.px;
+      const cos = Math.cos(n.label.angle) * k * dpr, sin = Math.sin(n.label.angle) * k * dpr;
+      ctx.globalAlpha = alpha;
+      ctx.setTransform(cos, sin, -sin, cos, sx * dpr, sy * dpr);
+      ctx.drawImage(spr.canvas, -spr.w / 2, -spr.h / 2, spr.w, spr.h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawCapitals(ctx) {
+    const s = this.cam.scale;
+    if (s < 2.4) return;
+    const g = this.game, dpr = this.dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const r = Math.min(5.5, 2.6 + s * 0.18);
+    const p = new Path2D();
+    const names = [];
+    for (const n of g.nations) {
+      if (!n.alive || n.capital < 0) continue;
+      const [sx, sy] = this.worldToScreen((n.capital % GRID_W) + 0.5, ((n.capital / GRID_W) | 0) + 0.5);
+      if (sx < -10 || sy < -10 || sx > this.vw + 10 || sy > this.vh + 10) continue;
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const rr = k % 2 ? r * 0.45 : r;
+        const x = sx + Math.cos(a) * rr, y = sy + Math.sin(a) * rr;
+        if (k === 0) p.moveTo(x, y); else p.lineTo(x, y);
+      }
+      p.closePath();
+      if (s >= 8 && n.capitalName) names.push([sx, sy, n.capitalName]);
+    }
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.stroke(p);
+    ctx.fillStyle = '#f4f1e8';
+    ctx.fill(p);
+    if (names.length) {
+      ctx.font = '600 11px system-ui, -apple-system, Roboto, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      for (const [x, y, t] of names) {
+        ctx.strokeText(t, x + r + 3, y);
+      }
+      ctx.fillStyle = '#f4f1e8';
+      for (const [x, y, t] of names) ctx.fillText(t, x + r + 3, y);
+    }
+  }
+
+  // --- frame --------------------------------------------------------------------
+  applyWorldTransform(ctx) {
+    const c = this.cam, d = this.dpr, s = c.scale * d;
+    ctx.setTransform(s, 0, 0, s, (this.vw / 2 - c.x * c.scale) * d, (this.vh / 2 - c.y * c.scale) * d);
+  }
+
+  view(time) {
+    const c = this.cam;
+    return {
+      cam: c, scale: c.scale, dpr: this.dpr, vw: this.vw, vh: this.vh, time,
+      x0: c.x - this.vw / 2 / c.scale, y0: c.y - this.vh / 2 / c.scale,
+      x1: c.x + this.vw / 2 / c.scale, y1: c.y + this.vh / 2 / c.scale,
+      worldToScreen: (x, y) => this.worldToScreen(x, y),
+      applyWorld: (ctx) => this.applyWorldTransform(ctx),
+    };
+  }
+
+  render(time) {
+    const ctx = this.ctx;
+    if (this.needsRepaint) { this.repaintAll(); this.markAllTilesDirty(); }
+    if (this.dx1 >= this.dx0) {
+      this.pctx.putImageData(this.img, 0, 0, this.dx0, this.dy0, this.dx1 - this.dx0 + 1, this.dy1 - this.dy0 + 1);
+      this.dx0 = GRID_W; this.dy0 = GRID_H; this.dx1 = -1; this.dy1 = -1;
+    }
+    const v = this.view(time);
+    const tx0 = Math.max(0, Math.floor(v.x0 / TILE_W)), tx1 = Math.min(TILES_X - 1, Math.floor(v.x1 / TILE_W));
+    const ty0 = Math.max(0, Math.floor(v.y0 / TILE_H)), ty1 = Math.min(TILES_Y - 1, Math.floor(v.y1 / TILE_H));
+    let built = 0;
+    for (let ty = ty0; ty <= ty1 && built < 24; ty++) {
+      for (let tx = tx0; tx <= tx1 && built < 24; tx++) {
+        const t = ty * TILES_X + tx;
+        if (this.tileDirty[t]) { this.buildTile(t); built++; }
+      }
+    }
+    if (built < 6) {
+      for (let t = 0; t < this.tileDirty.length && built < 6; t++) if (this.tileDirty[t]) { this.buildTile(t); built++; }
+    }
+    if (this.selDirty && time - this.selBuiltAt > 140) this.buildSelection();
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0c1826';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+    this.applyWorldTransform(ctx);
+    const s = this.cam.scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, GRID_W, GRID_H);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.ocean, 0, 0, GRID_W, GRID_H);
+
+    ctx.save();
+    ctx.clip(this.landPath, 'evenodd');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.pix, 0, 0);
+    ctx.lineCap = 'square';
+    ctx.lineWidth = Math.max(0.55, Math.min(1.5, s * 0.42)) / s;
+    ctx.strokeStyle = 'rgba(6, 8, 10, 0.92)';
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const p = this.tilePaths[ty * TILES_X + tx];
+        if (p) ctx.stroke(p);
+      }
+    }
+    if (this.selPath) {
+      const pulse = 0.72 + 0.28 * Math.sin(time / 260);
+      ctx.lineCap = 'square';
+      ctx.strokeStyle = `rgba(255, 246, 214, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.4, Math.min(2.6, s * 0.6)) / s;
+      ctx.stroke(this.selPath);
+    }
+    ctx.restore();
+
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(0.8, Math.min(1.5, s * 0.55)) / s;
+    ctx.strokeStyle = '#05080b';
+    ctx.stroke(this.landPath);
+    ctx.restore();
+
+    for (const layer of this.layers) if (layer.z < 50) layer.render(ctx, v);
+    this.drawLabels(ctx);
+    this.drawCapitals(ctx);
+    for (const layer of this.layers) if (layer.z >= 50) layer.render(ctx, v);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  addLayer(z, render) {
+    this.layers.push({ z, render });
+    this.layers.sort((a, b) => a.z - b.z);
+  }
+}
