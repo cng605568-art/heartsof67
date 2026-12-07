@@ -9,6 +9,11 @@
 // badges drawn beside country names.
 
 import { flagKey, flagPixels, flagCanvas, flagAspect, paintNationFlag } from './flags.js';
+import { TerritoryGL } from './territory_gl.js';
+
+// #gl=0 (or ?gl=0) in the address turns the WebGL territory renderer off. Read once at load,
+// before main.js rewrites the address to #seed=N.
+const GL_OFF = typeof location !== 'undefined' && /[#&?]gl=0\b/.test(location.hash + location.search);
 
 export const GRID_W = 640;
 export const GRID_H = 360;
@@ -796,9 +801,28 @@ export class MapRenderer {
     this.flashN = 0;
     this.flashPaths = new Array(FLASH_STEPS.length).fill(null);
     this.flag = null;                               // Flag Territory layer, built on first use
+    this.terr = undefined;                          // smooth WebGL territory renderer, made on first frame
+    this.palDirty = true;
 
     this.buildOcean();
   }
+
+  // The smooth GPU territory renderer (territory_gl.js); null when WebGL 2 is unavailable or
+  // turned off with #gl=0 in the address, in which case the 2D cell renderer below is used.
+  ensureTerritory() {
+    if (this.terr !== undefined) return this.terr;
+    this.terr = null;
+    if (GL_OFF) return null;
+    try {
+      const t = new TerritoryGL(this.game, this);
+      if (t.ok) this.terr = t;
+    } catch (err) {
+      console.warn('[map] smooth territory renderer unavailable', err);
+    }
+    return this.terr;
+  }
+
+  onControlChanged(i) { if (this.terr) this.terr.markCell(i); }
 
   // --- camera ---------------------------------------------------------------
   resize() {
@@ -881,6 +905,8 @@ export class MapRenderer {
     const prev = this.mode;
     this.mode = mode;
     this.needsRepaint = true;
+    this.palDirty = true;
+    if (mode === 'flags' && this.terr) this.terr.flagFull = true;
     if (mode === 'flags') {
       const F = this.ensureFlagLayer();
       F.changes++;
@@ -897,6 +923,7 @@ export class MapRenderer {
     this.selected = id;
     this.selDirty = true;
     this.needsRepaint = true;
+    this.palDirty = true;
   }
   nationBase(n) {
     const g = this.game;
@@ -955,6 +982,7 @@ export class MapRenderer {
     const o = this.game.owner[i];
     if (o < NATION_LIMIT && (o + 1) * 10 > this.cellColor.length) this.refreshNationColor(o);
     this.buf[i] = o === WATER ? 0 : o === ICE ? ICE_RGBA : this.mode === 'resources' && this.game.oil[i] ? OIL_RGBA : this.cellColor[o * 10 + this.game.terrain[i]];
+    if (this.terr) this.terr.markCell(i);
     const x = i % GRID_W, y = (i / GRID_W) | 0;
     if (x < this.dx0) this.dx0 = x; if (x > this.dx1) this.dx1 = x;
     if (y < this.dy0) this.dy0 = y; if (y > this.dy1) this.dy1 = y;
@@ -1163,7 +1191,8 @@ export class MapRenderer {
         }
       }
     }
-    F.ctx.putImageData(F.img, 0, 0, x0 * FLAG_SS, y0 * FLAG_SS, TILE_W * FLAG_SS, TILE_H * FLAG_SS);
+    if (this.terr && this.terr.ok) this.terr.flagTileDirty(t);
+    else F.ctx.putImageData(F.img, 0, 0, x0 * FLAG_SS, y0 * FLAG_SS, TILE_W * FLAG_SS, TILE_H * FLAG_SS);
     F.dirty[t] = 0;
   }
 
@@ -1621,7 +1650,8 @@ export class MapRenderer {
     const v = this.view(time);
     const tx0 = Math.max(0, Math.floor(v.x0 / TILE_W)), tx1 = Math.min(TILES_X - 1, Math.floor(v.x1 / TILE_W));
     const ty0 = Math.max(0, Math.floor(v.y0 / TILE_H)), ty1 = Math.min(TILES_Y - 1, Math.floor(v.y1 / TILE_H));
-    let built = 0;
+    const terr = this.ensureTerritory();
+    let built = terr ? 1e9 : 0;
     for (let ty = ty0; ty <= ty1 && built < 24; ty++) {
       for (let tx = tx0; tx <= tx1 && built < 24; tx++) {
         const t = ty * TILES_X + tx;
@@ -1631,7 +1661,7 @@ export class MapRenderer {
     if (built < 6) {
       for (let t = 0; t < this.tileDirty.length && built < 6; t++) if (this.tileDirty[t]) { this.buildTile(t); built++; }
     }
-    if (this.selDirty && time - this.selBuiltAt > 140) this.buildSelection();
+    if (!terr && this.selDirty && time - this.selBuiltAt > 140) this.buildSelection();
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#0c1826';
@@ -1654,6 +1684,42 @@ export class MapRenderer {
     if (s !== this.prevScale) { this.prevScale = s; this.scaleChangedAt = time; }
     ctx.save();
     ctx.clip(land, 'nonzero');
+    const glc = terr ? terr.render(v, {
+      mode: this.mode, selected: this.selected, time, paletteDirty: this.palDirty,
+      provHi: this.provHiPath ? this.provHi : -1, provHiAlpha: this.provHiPath ? 0.9 * Math.min(1, (time - this.provHiAt) / 180) : 0,
+      flag: this.mode === 'flags' && this.flag ? { F: this.flag, tileW: TILE_W, tileH: TILE_H, tilesX: TILES_X, ss: FLAG_SS } : null,
+    }) : null;
+    this.palDirty = false;
+    if (glc) {
+      // Smooth territory (territory_gl.js): fill, borders, fronts, provinces and selection.
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(glc, 0, 0, this.canvas.width, this.canvas.height);
+      ctx.restore();
+    } else this.drawCellTerritory(ctx, v, time, s, tx0, ty0, tx1, ty1);
+    ctx.restore();
+
+    this.drawCoast(ctx, time);
+    ctx.restore();
+
+    for (const layer of this.layers) if (layer.z < 50) layer.render(ctx, v);
+    this.drawLabels(ctx);
+    this.drawCapitals(ctx);
+    for (const layer of this.layers) if (layer.z >= 50) layer.render(ctx, v);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    if (this.flashA > 0.01) {
+      ctx.fillStyle = `rgba(255, 250, 236, ${Math.min(0.92, this.flashA).toFixed(3)})`;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      this.flashA *= Math.exp(-frameDt / 170);
+    } else this.flashA = 0;
+  }
+
+  // The original 2D renderer (used when WebGL 2 is unavailable): cells drawn unfiltered, with
+  // stepped borders from per-tile paths.
+  drawCellTerritory(ctx, v, time, s, tx0, ty0, tx1, ty1) {
     if (this.mode === 'flags' && this.flag) {
       // Near its native 3 px per cell the layer is drawn unfiltered (crisp and cheap); only a
       // strong downscale (low render resolution) is filtered to keep stars and stripes clean.
@@ -1703,22 +1769,6 @@ export class MapRenderer {
       ctx.lineWidth = Math.max(1.4, Math.min(2.6, s * 0.6)) / s;
       ctx.stroke(this.selPath);
     }
-    ctx.restore();
-
-    this.drawCoast(ctx, time);
-    ctx.restore();
-
-    for (const layer of this.layers) if (layer.z < 50) layer.render(ctx, v);
-    this.drawLabels(ctx);
-    this.drawCapitals(ctx);
-    for (const layer of this.layers) if (layer.z >= 50) layer.render(ctx, v);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    if (this.flashA > 0.01) {
-      ctx.fillStyle = `rgba(255, 250, 236, ${Math.min(0.92, this.flashA).toFixed(3)})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      this.flashA *= Math.exp(-frameDt / 170);
-    } else this.flashA = 0;
   }
 
   // The coastline is stroked into a screen-sized cache with a margin for panning, and redrawn

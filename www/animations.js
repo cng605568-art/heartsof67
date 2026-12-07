@@ -342,7 +342,8 @@ export class Animations {
   // Smooth sub-pixel front curves: dark casing with a warm inner line, drawn under the labels.
   renderFrontLines(ctx, v) {
     const L = this.lines;
-    if (!L.path) return;
+    // The smooth GPU territory renderer draws fronts itself (dark line with a warm glow).
+    if (!L.path || this.game.map.terr) return;
     const s = v.scale;
     v.applyWorld(ctx);
     ctx.lineJoin = 'round';

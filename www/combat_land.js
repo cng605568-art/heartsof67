@@ -2,8 +2,9 @@
 // Ages-of-Conflict style pixel frontlines that move as cohesive waves instead of noisy
 // "pixel catching pixel" static.
 //
-// Every frame a batch of random border cells is sampled; where two nations at war touch, the
-// attacker tries to take the neighbouring cell. Odds come from per-front troop density,
+// Every frame a batch of random border cells is sampled; where two nations at war touch, a
+// battle is fought over the neighbouring cell. A win does not flip that cell: it starts or
+// reinforces a push in the control field (see below). Odds come from per-front troop density,
 // terrain (mountains slow pushes, plains allow broad sweeps), home-territory defence and
 // capital fortification. Three rules keep the front smooth:
 //   1. Support: a cell flips readily only when several of its 8 neighbours already belong to
@@ -30,12 +31,29 @@ import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, NO_PROVINCE, TERRAIN } fro
 import { getWar, isAllied, log } from './nations.js';
 import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 
-// Front pace: how fast land changes hands. Wars are meant to grind across a map over months and
-// years of game time (a big war takes on the order of a minute to play out at 8x), so fronts creep
-// forward a few cells at a time instead of countries collapsing in seconds. Everything that moves
-// a front (battles, breakthrough widening, province surrender) is scaled by it; the Combat speed
-// world setting multiplies on top.
-export const FRONT_PACE = 0.16;
+// Front pace: how fast land changes hands. Tuned so a large nation invading a mid-size one moves
+// a clearly visible front within a few seconds at 2x (Russia takes about a third of Kazakhstan in
+// 60 days) while small nations still hold out for weeks. Everything that moves a front (battles,
+// province surrender) is scaled by it; the Combat speed world setting multiplies on top.
+export const FRONT_PACE = 0.46;
+
+// Control field. Land does not flip one square at a time: every cell carries a continuous
+// control value (game.ctrl, 0..1) held by a challenger (game.chal). A won battle starts or
+// reinforces a push, a point that drifts forward into enemy land and raises the attacker's
+// control in a circle around it with distance falloff,
+//   ctrl += (1 - dist / radius) * rate * noise(x, y) * days,
+// where a fixed noise field bends the advance into organic bulges. A cell changes owner once
+// the attacker's control passes 0.5 (and it touches the attacker's land); the loser keeps a
+// residual share that fades as the new owner consolidates. The map renderer draws the 0.5
+// level of this field, so fronts move as smooth curves instead of square pixels.
+const PUSH_LIFE = 4;                 // sim days a push keeps pressing after its last reinforcement
+const PUSH_RATE = 0.16;              // control per sim day at the centre of a fresh push
+const PUSH_RATE_MAX = 0.55;
+const PUSH_MERGE = 1.9;              // a won battle this close to a push reinforces it
+const PUSH_MAX = 1800;
+const CTRL_DECAY = 0.05;             // control per sim day lost by contested cells nobody presses
+const CTRL_IDLE = 3;                 // sim days without pressure before a contested cell starts to fade
+const CTRL_EVERY = 0.35;             // sim days between decay passes
 const SAMPLE_RATE = 0.4 * FRONT_PACE; // samples per border cell per sim day (smooth fronts have fewer cells)
 const FRONT_REFRESH_MS = 320;
 const DIRS = [-1, 1, -GRID_W, GRID_W];
@@ -51,6 +69,31 @@ const STARVE_DAYS = 45;            // an encircled pocket surrenders after this 
 const STARVE_DEF = 0.6;            // defence of starving cut-off troops
 const POCKET_MAX_SHARE = 0.5;      // bigger pieces are a split front, not a pocket
 
+// Smooth value noise over the grid (two octaves), scaled to about 0.55..1.45: it modulates how
+// fast control spreads so advancing fronts bulge organically instead of growing as circles.
+function buildNoise(seed) {
+  let st = (seed * 2654435761) >>> 0 || 1;
+  const rnd = () => { st ^= st << 13; st >>>= 0; st ^= st >>> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
+  const out = new Float32Array(GRID_N);
+  const octave = (cell, amp) => {
+    const gw = Math.ceil(GRID_W / cell) + 2, gh = Math.ceil(GRID_H / cell) + 2;
+    const lat = new Float32Array(gw * gh);
+    for (let k = 0; k < lat.length; k++) lat[k] = rnd();
+    for (let y = 0; y < GRID_H; y++) {
+      const fy = y / cell, iy = Math.floor(fy), ty = fy - iy, sy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < GRID_W; x++) {
+        const fx = x / cell, ix = Math.floor(fx), tx = fx - ix, sx = tx * tx * (3 - 2 * tx);
+        const a = lat[iy * gw + ix], b = lat[iy * gw + ix + 1], c = lat[(iy + 1) * gw + ix], d = lat[(iy + 1) * gw + ix + 1];
+        out[y * GRID_W + x] += amp * (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy);
+      }
+    }
+  };
+  octave(9, 0.65);
+  octave(3.5, 0.35);
+  for (let i = 0; i < GRID_N; i++) out[i] = 0.55 + out[i] * 0.9;
+  return out;
+}
+
 export class LandCombat {
   constructor(game) {
     this.game = game;
@@ -65,6 +108,17 @@ export class LandCombat {
     this.lastFronts = -1e9;
     this.daysSinceFronts = 0;
     this.capturesThisSecond = 0;
+    this.totalCaptures = 0;
+    // control field (see the header): challenger share per cell, active pushes, contested list
+    this.ctrl = game.ctrl = new Float32Array(GRID_N);
+    this.chal = game.chal = new Uint16Array(GRID_N).fill(WATER);
+    this.cpos = new Int32Array(GRID_N).fill(-1);
+    this.clist = new Int32Array(GRID_N);
+    this.cN = 0;
+    this.pushes = [];
+    this.pressDay = new Float32Array(GRID_N).fill(-1e9);
+    this.ctrlTimer = 0;
+    this.noise = buildNoise(game.seed ?? 1);
     for (let i = 0; i < GRID_N; i++) this.refresh(i);
     // supply / encirclement state
     this.supplyTimer = SUPPLY_EVERY;
@@ -112,6 +166,8 @@ export class LandCombat {
   }
 
   onOwnerChanged(i) {
+    // Any change of owner starts the cell clean; capture() then leaves the loser's residual.
+    if (this.ctrl[i] > 0 || this.cpos[i] >= 0) this.setControl(i, WATER, 0);
     this.refresh(i);
     const x = i % GRID_W;
     if (x > 0) this.refresh(i - 1);
@@ -205,6 +261,11 @@ export class LandCombat {
       this.daysSinceFronts = 0;
     }
     if (days > 0 && this.sweeps.length) this.runSweeps(days);
+    if (days > 0 && this.pushes.length) this.runPushes(days);
+    if (days > 0 && this.cN) {
+      this.ctrlTimer += days;
+      if (this.ctrlTimer >= CTRL_EVERY) { this.decayControl(this.ctrlTimer); this.ctrlTimer = 0; }
+    }
     if (days <= 0 || g.wars.size === 0) return;
     const want = this.count * SAMPLE_RATE * days * RULES.combatSpeed + this.carry;
     let samples = Math.floor(want);
@@ -264,34 +325,12 @@ export class LandCombat {
     if (rng() < p) {
       na.manpower = Math.max(0, na.manpower - 0.04 * db * defMul);
       nb.manpower = Math.max(0, nb.manpower - 0.14 * db);
-      this.capture(c, t, a, b);
-      this.afterCapture(t, a, b, r);
+      this.push(c, t, a, b, r);
     } else {
       na.manpower = Math.max(0, na.manpower - 0.02 * db * defMul * Math.min(1, w + 0.2));
       nb.manpower = Math.max(0, nb.manpower - 0.01 * da);
-    }
-  }
-
-  // Wave follow-through after a successful capture at t.
-  afterCapture(t, a, b, r) {
-    const g = this.game, own = g.owner, nb = g.nations[b];
-    const x = t % GRID_W;
-    // Defender cells left as 1-pixel spikes next to the new cell collapse into the wave.
-    for (let d = 0; d < 4; d++) {
-      if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
-      const u = t + DIRS[d];
-      if (u < 0 || u >= GRID_N || own[u] !== b || u === nb.capital) continue;
-      if (this.orth(u, b) <= 1 && this.orth(u, a) >= 2) this.capture(t, u, a, b);
-    }
-    // Strong pushes over open ground widen sideways into a broad arc rather than a spearhead.
-    if (r > 0.62 && g.rng() < 0.3) {
-      for (let d = 0; d < 4; d++) {
-        if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
-        const u = t + DIRS[d];
-        if (u < 0 || u >= GRID_N || own[u] !== b || u === nb.capital) continue;
-        if ((RULES.terrainImpact ? TERRAIN[g.terrain[u]] : FLAT).move < 0.74) continue;
-        if (this.support(u, a) >= 4) this.capture(t, u, a, b);
-      }
+      // A repulsed attack pushes the attacker's control back where it was gaining.
+      if (this.chal[t] === a && this.ctrl[t] > 0) this.setControl(t, a, this.ctrl[t] - 0.12);
     }
   }
 
@@ -492,11 +531,116 @@ export class LandCombat {
       war.lastCapture = g.day;
     }
     this.capDay[to] = g.day;
+    // The attacker's control at the moment of the flip (0.5 or more when a push took it; an
+    // instant transfer - province surrender, encirclement - eases in from 0.5).
+    const held = this.chal[to] === a ? Math.max(0.5, this.ctrl[to]) : 0.5;
     g.setOwner(to, a, from);
+    if (b < NATION_LIMIT) this.setControl(to, b, Math.min(0.5, 1 - held));
     g.fx?.recordCapture(from, to, a, b);
     g.audio?.noteCapture(to);
     this.capturesThisSecond++;
+    this.totalCaptures++;
     if (!this.sweeping) this.provinceSurrender(to, a, b);
+  }
+
+  // --- control field ----------------------------------------------------------------------
+  setControl(i, who, v) {
+    const g = this.game;
+    if (v <= 0.001 || who >= NATION_LIMIT) {
+      this.ctrl[i] = 0;
+      this.chal[i] = WATER;
+      const p = this.cpos[i];
+      if (p >= 0) {
+        const last = this.clist[--this.cN];
+        this.clist[p] = last;
+        this.cpos[last] = p;
+        this.cpos[i] = -1;
+      }
+    } else {
+      this.ctrl[i] = v;
+      this.chal[i] = who;
+      if (this.cpos[i] < 0) { this.cpos[i] = this.cN; this.clist[this.cN++] = i; }
+    }
+    g.map?.onControlChanged?.(i);
+  }
+
+  // A won battle at t (attacking from c): start or reinforce a push there.
+  push(c, t, a, b, r) {
+    const tx = (t % GRID_W) + 0.5, ty = ((t / GRID_W) | 0) + 0.5;
+    const dx = tx - ((c % GRID_W) + 0.5), dy = ty - (((c / GRID_W) | 0) + 0.5);
+    const str = Math.max(0, Math.min(1, (r - 0.3) * 2.2));
+    for (const P of this.pushes) {
+      if (P.a !== a || P.b !== b) continue;
+      if (Math.abs(P.x - tx) < PUSH_MERGE && Math.abs(P.y - ty) < PUSH_MERGE) {
+        P.life = PUSH_LIFE;
+        P.rate = Math.min(PUSH_RATE_MAX, P.rate + PUSH_RATE * 0.35);
+        P.dx = P.dx * 0.7 + dx * 0.3; P.dy = P.dy * 0.7 + dy * 0.3;
+        P.x += (tx - P.x) * 0.25; P.y += (ty - P.y) * 0.25;
+        return;
+      }
+    }
+    if (this.pushes.length >= PUSH_MAX) this.pushes.shift();
+    this.pushes.push({ x: tx, y: ty, dx, dy, a, b, life: PUSH_LIFE, rate: PUSH_RATE, R: 1.3 + 0.75 * str, v: 0.04 + 0.07 * str });
+  }
+
+  runPushes(days) {
+    const g = this.game, { owner, nations } = g;
+    const ctrl = this.ctrl, chal = this.chal, noise = this.noise;
+    for (let k = this.pushes.length - 1; k >= 0; k--) {
+      const P = this.pushes[k];
+      const na = nations[P.a];
+      // Pressure for the part of this step the push is still alive (steps can be long).
+      const act = Math.min(days, P.life);
+      P.life -= days;
+      if (act <= 0 || !na.alive || !na.enemies.has(P.b)) { this.pushes.splice(k, 1); continue; }
+      const R = P.R, R2 = R * R;
+      const fade = Math.min(1, (P.life + act) / 2);
+      const x0 = Math.max(0, Math.floor(P.x - R)), x1 = Math.min(GRID_W - 1, Math.floor(P.x + R));
+      const y0 = Math.max(0, Math.floor(P.y - R)), y1 = Math.min(GRID_H - 1, Math.floor(P.y + R));
+      let enemy = 0;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const ddx = x + 0.5 - P.x, ddy = y + 0.5 - P.y, d2 = ddx * ddx + ddy * ddy;
+          if (d2 >= R2) continue;
+          const i = y * GRID_W + x, o = owner[i];
+          const amt = (1 - Math.sqrt(d2) / R) * P.rate * fade * noise[i] * act;
+          this.pressDay[i] = g.day;
+          if (o === P.b) {
+            enemy++;
+            if (chal[i] !== P.a && ctrl[i] > 0.02) { this.setControl(i, chal[i], ctrl[i] - amt); continue; }
+            let v = ctrl[i] + amt;
+            if (v >= 0.5) {
+              const from = this.neighbourOf(i, P.a);
+              if (from < 0 || i === nations[P.b].capital && v < 0.75) { this.setControl(i, P.a, Math.min(v, 0.49)); continue; }
+              this.setControl(i, P.a, v);
+              this.capture(from, i, P.a, P.b);
+              continue;
+            }
+            this.setControl(i, P.a, v);
+          } else if (o === P.a && chal[i] < NATION_LIMIT && ctrl[i] > 0) {
+            this.setControl(i, chal[i], ctrl[i] - amt);       // consolidating land just taken
+          }
+        }
+      }
+      if (!enemy) { this.pushes.splice(k, 1); continue; }
+      // Drift forward into enemy land.
+      const L = Math.hypot(P.dx, P.dy) || 1;
+      P.x = Math.max(0, Math.min(GRID_W - 0.01, P.x + (P.dx / L) * P.v * act * RULES.combatSpeed));
+      P.y = Math.max(0, Math.min(GRID_H - 0.01, P.y + (P.dy / L) * P.v * act * RULES.combatSpeed));
+      if (P.life <= 0) this.pushes.splice(k, 1);
+    }
+  }
+
+  // Contested cells nobody has pressed for a few days drift back to their owner (a half-taken
+  // cell is regained, a just-taken cell's loser fades out).
+  decayControl(days) {
+    const ctrl = this.ctrl, chal = this.chal, list = this.clist, press = this.pressDay, day = this.game.day;
+    const k = CTRL_DECAY * days;
+    for (let n = this.cN - 1; n >= 0; n--) {
+      const i = list[n];
+      if (day - press[i] < CTRL_IDLE) continue;
+      this.setControl(i, chal[i], ctrl[i] - k);
+    }
   }
 
   // Province surrender: once an attacker holds the set share of a province, the defender's

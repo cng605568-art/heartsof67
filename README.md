@@ -68,10 +68,9 @@ Somaliland and Northern Cyprus. In God Mode, tap the flag in a country's editor 
 give it any flag, its own flag back, or one drawn from its colour. The picker is built to take more flag
 sets later (historical flags for early eras and rebels).
 
-**Slower, grinding fronts (this version adds):** invasions now creep forward a few cells at a time like in
-*Ages of Conflict*, so a big war takes around a minute to play out at 8x instead of a country collapsing in
-seconds. Battles, breakthroughs and province surrenders all run at the new pace, and frozen fronts get more
-time before they count as a stalemate. **World Settings → Combat speed** (now up to 4x) still speeds it up.
+**Grinding fronts:** battles, breakthroughs and province surrenders all run at one shared front pace, frozen
+fronts get extra time before they count as a stalemate, and **World Settings → Combat speed** (up to 4x)
+speeds everything up.
 
 **Sound, cities and burning cities:** the game now has music and sound, all synthesized
 live on the phone (no audio files). The score is generative and follows the fighting on screen: calm string
@@ -87,6 +86,21 @@ owner troops and Gold at once, then burns for weeks with flickering flames and r
 manpower every day until the fire is out, and leaves scorched ground. Nuclear strikes set every city in the
 blast ablaze. The top bar and the country editor show how many of a country's cities are burning, and the
 God-Mode bombing raid can target any city.
+
+**Smooth vector fronts (this version adds):** invasions no longer look like pixels catching pixels.
+Every cell of the map now carries a continuous control value (0 to 1) instead of only an owner. A won
+battle starts a push that drifts forward into enemy land and raises the attacker's control in a circle around
+it with distance falloff, `control += (1 - dist / radius) * rate * noise(x, y) * days`, where a fixed noise
+field bends the advance into organic bulges; a cell changes hands when the attacker's control passes 0.5, and
+the loser's leftover share fades as the new owner consolidates. Territory is now drawn on the GPU (WebGL 2,
+new `www/territory_gl.js`): the control field is blended bilinearly between cells and thresholded with
+`smoothstep(0.48, 0.52)`, so borders and moving fronts are crisp, anti-aliased curves with no square corners.
+A dark border runs along the 0.45 to 0.55 band where two nations meet, fronts at war get a warm glow, and
+nation colours sit semi-transparently over the terrain so mountains, deserts and forests show through.
+Province lines, the selected-country outline, flags, terrain and resources map modes all render through the
+same smooth pipeline. Invasions are also about 2.5x faster than the previous version (a big front moves
+visibly within seconds at 2x) while small countries still hold out for weeks. Phones without WebGL 2 fall
+back to the old renderer automatically.
 
 ## Get the APK
 
@@ -110,7 +124,8 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/main.js` | Boot, shared game state, 60 FPS loop, extension hooks |
 | `www/map.js` | World data, projection, rasterization, terrain, camera, renderer, labels, capture wave, flag layers |
 | `www/nations.js` | Countries, capitals, flags, AI, alliances, wars, revolts, history |
-| `www/combat_land.js` | Frontline combat: cohesive wave captures and front smoothing |
+| `www/combat_land.js` | Frontline combat: battles, the continuous control field, pushes with radial falloff and noise, front smoothing, supply |
+| `www/territory_gl.js` | WebGL 2 territory renderer: bilinear control blend, smoothstep fronts, border and war glow, provinces, flags and terrain modes |
 | `www/combat_naval.js` | Ports, fleets, sea pathfinding, battles, blockades, amphibious invasions |
 | `www/combat_air.js` | Airbases, fighters, AA, close air support, strategic bombing, paratrooper pockets |
 | `www/diplomacy.js` | Puppet states, coalitions, independence wars, tech eras, warheads, ICBM strikes, fallout |
