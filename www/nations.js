@@ -2,9 +2,13 @@
 // Country identities (names, capitals, colours, flags), the Ages-of-Conflict style AI
 // (war declarations, named alliances, war exhaustion peace), stability, revolts / civil
 // wars, liberation of conquered countries, capital collapse and the World History log.
+// World Settings (settings.js) gate the AI live: war declarations, alliances, peace treaties
+// (off = wars end only in unconditional surrender and annexation), revolts and their
+// frequency, and the resource multiplier on Gold, Oil and manpower recovery.
 
 import { GRID_W, GRID_H, GRID_N, WATER, ICE, NATION_LIMIT, cellOf, cellLonLat } from './map.js';
 import { FLAG_SPECS, flagHTML } from './flags.js';
+import { WORLD_SETTINGS as RULES } from './settings.js';
 
 // Kept for older callers: the HUD flag markup now comes from the canvas flag painter.
 export { flagHTML as flagSVG };
@@ -204,8 +208,9 @@ export function coreOf(n) { return Math.min(n.cells, n.coreCells + (n.isRebel ||
 export const TRIBUTE = 0.35;
 function updateEconomy(game, n, days) {
   const core = coreOf(n);
-  let goldInc = (core * 0.06 + (n.cells - core) * 0.03) * (0.6 + n.stability / 250) * (1 - n.blockadeLoss) * (1 - n.warDamage);
-  let oilInc = (n.oilCells * 1.1 + n.cells * 0.006) * (1 - n.blockadeLoss * 0.8) * Math.max(0, 1 - n.warDamage * 1.2);
+  const mult = RULES.resourceMultiplier;
+  let goldInc = (core * 0.06 + (n.cells - core) * 0.03) * (0.6 + n.stability / 250) * (1 - n.blockadeLoss) * (1 - n.warDamage) * mult;
+  let oilInc = (n.oilCells * 1.1 + n.cells * 0.006) * (1 - n.blockadeLoss * 0.8) * Math.max(0, 1 - n.warDamage * 1.2) * mult;
   n.goldIncome = goldInc;
   if (n.overlord >= 0) {
     const o = game.nations[n.overlord];
@@ -500,9 +505,17 @@ function evaluateWars(game) {
     else if (war.exA > 68 && war.exB > 68) kind = 'white';
     else if (idle > 160) kind = 'stalemate';
     if (!kind) continue;
+    // World rule: without peace treaties, only total defeat ends a war.
+    if (!RULES.allowPeaceTreaties && !kind.startsWith('capitulate')) continue;
     if (kind.startsWith('capitulate')) {
       const loser = kind === 'capitulate-a' ? na : nb, winner = kind === 'capitulate-a' ? nb : na;
       if (game.runHook('capitulation', winner, loser, war)) continue;
+      if (!RULES.allowPeaceTreaties) {
+        log(game, `${loser.name} surrenders unconditionally and is annexed by ${winner.name}`, 'annex', [winner.id, loser.id]);
+        annexAll(game, loser, winner);
+        processPending(game);
+        continue;
+      }
     } else if (game.runHook('peaceDeal', na, nb, war, kind)) continue;
     makePeace(game, war.a, war.b, kind, quietPeace(war, kind));
   }
@@ -601,13 +614,14 @@ export function formAlliance(game, members, name, extra = {}) {
   return al;
 }
 
-export function dissolveAlliance(game, al) {
+export function dissolveAlliance(game, al, quiet = false) {
   for (const m of al.members) game.nations[m].alliance = null;
   al.members.clear();
   const i = game.alliances.indexOf(al);
   if (i >= 0) game.alliances.splice(i, 1);
-  log(game, `The ${al.name} is dissolved`, 'alliance', []);
+  if (!quiet) log(game, `The ${al.name} is dissolved`, 'alliance', []);
   game.emit('alliance', { type: 'dissolve', alliance: al });
+  game.requestRepaint('alliance');
 }
 
 function power(game, n) { return n.manpower + 1; }
@@ -618,7 +632,7 @@ function blocPower(game, n) {
 }
 
 function considerAlliance(game, n) {
-  if (n.overlord >= 0) return;
+  if (!RULES.allowAlliances || n.overlord >= 0) return;
   const { nations } = game;
   let threat = null, tr = 0;
   for (const [id, contact] of n.neighbors) {
@@ -655,7 +669,7 @@ function considerAlliance(game, n) {
 // War AI
 // ---------------------------------------------------------------------------
 function considerWar(game, n) {
-  if (n.overlord >= 0) return;
+  if (!RULES.allowAIWarDeclarations || n.overlord >= 0) return;
   const maxWars = n.cells > 900 ? 2 : 1;
   if (n.enemies.size >= maxWars || game.day < n.warCooldown) return;
   if (n.manpower < n.maxManpower * 0.6 || n.stability < 32) return;
@@ -850,9 +864,13 @@ export function triggerRevolt(game, n, forced = false) {
   return !!civilWar(game, n);
 }
 
+// Revolt frequency (World Settings) scales both the stability threshold and the odds.
 function tryRevolt(game, n) {
-  if (n.cells < 24 || n.stability >= 50) return false;
-  if (game.rng() > (50 - n.stability) / 85) return false;
+  if (!RULES.allowRevolts) return false;
+  const freq = RULES.revoltFrequency;
+  const threshold = Math.min(66, Math.max(44, 42 + 8 * freq));
+  if (n.cells < 24 || n.stability >= threshold) return false;
+  if (game.rng() > ((threshold - n.stability) / (threshold + 35)) * freq) return false;
   return triggerRevolt(game, n);
 }
 
@@ -915,8 +933,10 @@ function processCapitalFall(game, loserId, winnerId) {
   L.stability = Math.max(0, L.stability - 30);
   L.capitalLostDay = game.day;
   L.manpower *= 0.7;
-  const held = [...foreignCores(game, L).entries()].filter(([, c]) => c >= 6).sort((a, b) => b[1] - a[1]).slice(0, 2);
-  for (const [tid] of held) if (game.rng() < 0.7) liberate(game, L, tid);
+  if (RULES.allowRevolts) {
+    const held = [...foreignCores(game, L).entries()].filter(([, c]) => c >= 6).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    for (const [tid] of held) if (game.rng() < 0.7) liberate(game, L, tid);
+  }
   if (L.capital >= 0) log(game, `${L.name} moves its government to ${L.capitalName || 'a provisional capital'}`, 'info', [L.id]);
 }
 
@@ -1021,7 +1041,7 @@ export function updateNations(game, days) {
   for (const n of nations) {
     if (!n.alive) continue;
     recomputeMax(n);
-    const regen = n.maxManpower * 0.0065 * days * (n.enemies.size ? 0.8 : 1.1);
+    const regen = n.maxManpower * 0.0065 * days * (n.enemies.size ? 0.8 : 1.1) * RULES.resourceMultiplier;
     if (n.manpower < n.maxManpower) n.manpower = Math.min(n.maxManpower, n.manpower + regen);
     else n.manpower -= (n.manpower - n.maxManpower) * Math.min(1, 0.03 * days);
     updateEconomy(game, n, days);

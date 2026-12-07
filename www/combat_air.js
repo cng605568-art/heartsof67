@@ -11,9 +11,14 @@
 //    fight outward and must link up with the main front before their supplies run out.
 //  - Air Superiority map mode, level-of-detail rendering and two God-Mode tools.
 // All AI planning is staggered: a few nations per frame, each re-planning every ~10 sim days.
+// World Settings: allowAirWarfare stops the AI building airbases and planes and flying
+// missions (switching it off recalls AI flights and hides airbases); allowParatroopers stops
+// AI drops; supplyEncirclements off means cut-off paratrooper pockets never surrender.
+// God-Mode bombing raids and paratrooper drops always work.
 
 import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, TERRAIN } from './map.js';
 import { declareWar, log } from './nations.js';
+import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 import {
   drawPlane, drawContrail, drawFlightArc, drawTargetMarker, drawAirbaseBadge, drawAAMarker,
   drawCrater, drawPocketRing, lighten,
@@ -238,6 +243,7 @@ class AirSystem {
   // --- AI -------------------------------------------------------------------------------
   think(n) {
     const g = this.game;
+    if (!RULES.allowAirWarfare) return;
     const bases = this.basesOf(n.id);
     const maxBases = Math.max(1, Math.min(5, 1 + Math.floor(n.cells / 260)));
     if (bases.length < maxBases && n.cells >= 12 && n.gold >= COST.base * (bases.length ? 1.5 : 1)) {
@@ -313,7 +319,7 @@ class AirSystem {
     const myPockets = this.pockets.filter((p) => p.owner === n.id).length;
     for (const eId of enemies) {
       const E = g.nations[eId];
-      if (n.air.p >= 2 && myPockets < 1 && g.day >= (n.paraCooldown || 0) && g.rng() < 0.3) {
+      if (RULES.allowParatroopers && n.air.p >= 2 && myPockets < 1 && g.day >= (n.paraCooldown || 0) && g.rng() < 0.3) {
         const t = this.pickParaTarget(n, E);
         if (t >= 0) { this.launch(n, 'para', t, null, E.id, {}); n.paraCooldown = g.day + 120 + g.rng() * 120; return; }
       }
@@ -450,7 +456,7 @@ class AirSystem {
       id: this.flightSeq++, owner: n.id, kind, base: base.id, enemy: enemyId,
       target: targetCell, info: targetInfo, f, b, p, troops,
       from: [bx, by], to: [bx + dx, ty], ctrl: null, t: 0, len: 1, state: 'out',
-      seen: new Set(), trail: [], dead: false, x: bx, y: by,
+      seen: new Set(), trail: [], dead: false, x: bx, y: by, god: !!opts.forced,
     };
     this.setArc(fl);
     this.flights.push(fl);
@@ -773,7 +779,7 @@ class AirSystem {
         log(g, `${A.name}'s paratroopers near ${pk.name} link up with the main front`, 'air', [A.id]);
         continue;
       }
-      if (g.day > pk.until) {
+      if (RULES.supplyEncirclements && g.day > pk.until) {
         const E = g.nations[pk.enemy];
         const back = E && E.alive && A.enemies.has(E.id) ? E.id : -1;
         g.scriptedTransfer = true;
@@ -835,6 +841,20 @@ class AirSystem {
     g.refreshMods(this.stamped);
   }
 
+  // World Settings switched air warfare (or paratroopers) off: AI flights turn for home.
+  standDown(parasOnly) {
+    const g = this.game;
+    let n = 0;
+    for (const fl of this.flights) {
+      if (fl.dead || fl.god || fl.state !== 'out') continue;
+      if (parasOnly && fl.kind !== 'para') continue;
+      this.turnBack(fl);
+      n++;
+    }
+    if (!parasOnly) { this.casZones = []; this.restampMods(); this.lastCtrl = -1e9; }
+    if (n) log(g, `${n === 1 ? 'An air mission is' : `${n} air missions are`} called off`, 'air', []);
+  }
+
   // --- events -------------------------------------------------------------------------------
   onPeace(war) {
     for (const fl of this.flights) {
@@ -855,6 +875,11 @@ class AirSystem {
     const g = this.game;
     const own = this.ctrlOwner, str = this.ctrlStr;
     own.fill(-1); str.fill(0);
+    if (!RULES.allowAirWarfare) {
+      this.opCount = new Map();
+      this.ctrlSoftCtx.clearRect(0, 0, this.ctrlSoft.width, this.ctrlSoft.height);
+      return;
+    }
     const R = RANGE.f * 1.2 / ZS;
     const counts = new Map();
     for (const b of this.bases) if (b.hp >= 0.3) counts.set(b.owner, (counts.get(b.owner) || 0) + 1);
@@ -1028,7 +1053,8 @@ class AirSystem {
     const toScreen = (x, y) => v.worldToScreen(wrapX(x), y);
     const sel = g.ui ? g.ui.selected : -1;
 
-    if (s >= 2.2) {
+    const showBases = RULES.allowAirWarfare;
+    if (s >= 2.2 && showBases) {
       ctx.save();
       ctx.setLineDash([3, 6]);
       ctx.lineWidth = 1.2;
@@ -1045,7 +1071,7 @@ class AirSystem {
       ctx.restore();
     }
 
-    if (s >= 4.5 || (airMode && s >= 2.6)) {
+    if (showBases && (s >= 4.5 || (airMode && s >= 2.6))) {
       const r = s >= 6 ? 7 : 5.5;
       for (const b of this.bases) {
         const [x, y] = v.worldToScreen((b.cell % W) + 0.5, Math.floor(b.cell / W) + 0.5);
@@ -1191,6 +1217,13 @@ export default {
     system = new AirSystem(game);
     game.air = system;
     game.map.addLayer(28, (ctx, view) => system.renderUnder(ctx, view));
+    onSettingsChange((changes) => {
+      const air = changeOf(changes, 'allowAirWarfare');
+      const para = changeOf(changes, 'allowParatroopers');
+      if (air && !air.value) system.standDown(false);
+      else if (para && !para.value) system.standDown(true);
+      if (air && air.value) system.lastCtrl = -1e9;
+    });
     game.ui.registerTool({
       id: 'bomb', label: 'Order bombing raid', icon: 'bomb', needsSelection: true, group: 'military',
       hint: (n) => `${n ? n.name : '—'} bombs… tap a front, capital, port, airbase or oil field`,

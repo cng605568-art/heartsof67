@@ -34,12 +34,17 @@
 // flags.js (flagSpec / flagHTML / flagCanvas / paintFlag) for every nation, including rebels.
 // Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income), warDamage (0..0.7, cuts
 // income, from strategic bombing), navy {d, b, t} and air {f, b, p}.
+// World Settings & Simulation Rules live in settings.js (game.settings = WORLD_SETTINGS). Every
+// module reads the rules live; one-off reactions to a change subscribe with onSettingsChange.
+// This file applies the map style, disbands alliances when they are switched off and writes
+// rule changes into the World History.
 
 import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, loadWorld, MapRenderer } from './map.js';
 import * as N from './nations.js';
 import { LandCombat } from './combat_land.js';
 import { Animations } from './animations.js';
 import { UI, addIcon } from './ui.js';
+import { WORLD_SETTINGS, onSettingsChange, changeOf, formatSetting, settingInfo } from './settings.js';
 
 const EXTENSION_MODULES = [
   './combat_naval.js',
@@ -171,6 +176,27 @@ async function loadExtensions(game) {
   }
 }
 
+// Live reactions to World Settings changes that belong to no single module.
+function applyRuleChanges(game, changes, meta) {
+  const mode = changeOf(changes, 'mapDisplayMode');
+  if (mode) game.ui.applyMapMode(mode.value);
+  const al = changeOf(changes, 'allowAlliances');
+  if (al && !al.value && game.alliances.length) {
+    const count = game.alliances.length;
+    for (const a of [...game.alliances]) N.dissolveAlliance(game, a, true);
+    N.log(game, `${count === 1 ? 'One alliance is' : `All ${count} alliances are`} disbanded under the new world rules`, 'alliance', []);
+  }
+  if (meta.source === 'preset') N.log(game, `World rules set to ${meta.preset.name}`, 'god', []);
+  else if (meta.source === 'reset') N.log(game, 'World rules reset to defaults', 'god', []);
+  else {
+    for (const c of changes) {
+      if (c.key === 'mapDisplayMode') continue;
+      N.log(game, `World rule changed: ${settingInfo(c.key).label} ${formatSetting(c.key, c.value)}`, 'god', []);
+    }
+  }
+  game.ui.onRulesChanged?.();
+}
+
 function showError(err) {
   const el = document.getElementById('loading-text');
   if (el) el.textContent = `Could not start: ${err && err.message ? err.message : err}`;
@@ -207,8 +233,11 @@ async function boot() {
   game.map.repaintAll();
   game.map.computeLabels();
   game.labelsDirty = 0;
+  game.settings = WORLD_SETTINGS;
   game.ui = new UI(game);
   await loadExtensions(game);
+  game.ui.applyMapMode(WORLD_SETTINGS.mapDisplayMode);
+  onSettingsChange((changes, meta) => applyRuleChanges(game, changes, meta));
 
   const onResize = () => { game.map.resize(); };
   window.addEventListener('resize', onResize);

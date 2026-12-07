@@ -1,8 +1,9 @@
 // ui.js
 // Touch input (one-finger pan with inertia, two-finger pinch zoom, tap to inspect), the
 // frosted-glass HUD (country inspector pill, bottom bar, map mode switcher, God-Mode / History /
-// Ranking drawer, country editor, scenario reset) and the grouped God-Mode tool registry that
-// the naval, air and diplomacy modules extend.
+// Ranking drawer, country editor, scenario reset), the World Settings sheet (simulation rules,
+// presets, reset) and the grouped God-Mode tool registry that the naval, air and diplomacy
+// modules extend.
 
 import { GRID_W, NATION_LIMIT } from './map.js';
 import { flagHTML } from './flags.js';
@@ -10,6 +11,10 @@ import {
   formatDate, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log,
   deleteNation, createAlliance, joinAlliance, leaveAlliance, isAllied,
 } from './nations.js';
+import {
+  WORLD_SETTINGS, SETTINGS_SCHEMA, PRESETS, setSetting, applyPreset, resetSettings, activePreset, isDefault,
+  formatSetting, settingInfo,
+} from './settings.js';
 
 const ICONS = {
   play: '<path d="M7.5 5v14l11.5-7z"/>',
@@ -48,6 +53,14 @@ const ICONS = {
   bomb: '<circle cx="11" cy="14" r="6.5"/><path d="M15.6 9.4l2.2-2.2"/><path d="M18.5 4.5l1 1M20.5 7.5h1M17.5 3v1"/><path d="M8 12.5a3.4 3.4 0 0 1 2.5-2"/>',
   flagfill: '<path d="M4.5 21V3.5"/><path d="M4.5 4.5h14.5v10H4.5"/><path d="M4.5 9.5h14.5"/><path d="M11.5 4.5v10"/>',
   badge: '<rect x="3" y="7" width="7.5" height="5.5" rx="0.6"/><path d="M13.5 8.5h7.5M13.5 11.5h5"/><path d="M3 17h18"/>',
+  sliders: '<path d="M4 6.5h9M17 6.5h3"/><circle cx="15" cy="6.5" r="2"/><path d="M4 12h3M11 12h9"/><circle cx="9" cy="12" r="2"/><path d="M4 17.5h11M19 17.5h1"/><circle cx="17" cy="17.5" r="2"/>',
+  peace: '<path d="M7 11.5V6.8a1.5 1.5 0 0 1 3 0v4"/><path d="M10 10.5V5.3a1.5 1.5 0 0 1 3 0v5.2"/><path d="M13 10.5V6.3a1.5 1.5 0 0 1 3 0v6.2"/><path d="M7 11.5c-1.6-.9-3 .4-2.2 2l2.6 4.3A5 5 0 0 0 11.7 20H13a5 5 0 0 0 5-5v-2.5"/>',
+  crack: '<path d="M12 3 9.5 9l4 2.5L10 21"/><path d="M4 12h3.5M16.5 8.5 20 7M17 15l3 1.5"/>',
+  shieldPlain: '<path d="M12 21s-7.5-3.5-7.5-10V5.2L12 2.5l7.5 2.7V11c0 6.5-7.5 10-7.5 10z"/>',
+  clockFwd: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5V8h-3.5"/><path d="M12 8v4.5l2.8 1.7"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+  coins: '<ellipse cx="9" cy="7" rx="5.5" ry="2.5"/><path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5V7"/><path d="M9.5 16.3c.9.6 2.4 1 4 1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.8-2.2-4.3-2.4"/><path d="M19 14.8v3.7c0 1.4-2.5 2.5-5.5 2.5-1.6 0-3.1-.4-4-1"/>',
+  dove: '<path d="M3.5 13.5c2.5 0 4.2-1 5.5-3.2L11.5 6l1.7 3.2c.8 1.4 2.1 2.2 3.8 2.2H21l-3 2.4c-1.5 1.2-3 1.7-5 1.7H10L6 19l1.2-3.7c-1.6-.2-2.8-.8-3.7-1.8z"/><path d="M13 9.5 16.5 4"/>',
   parachute: '<path d="M3 11a9 9 0 0 1 18 0"/><path d="M3 11c1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0"/><path d="M3 11l8 8M21 11l-8 8M12 11v8"/><rect x="10.5" y="18.5" width="3" height="3" rx="0.8"/>',
 };
 
@@ -494,6 +507,18 @@ export class UI {
       if (n) this.flyToNation(n);
     });
     this.$('toolchip-close').addEventListener('click', () => this.setTool('inspect'));
+    this.$('btn-settings').addEventListener('click', () => {
+      if (this.$('settings').classList.contains('hidden')) this.openSettings(); else this.closeSettings();
+    });
+    this.$('set-close').addEventListener('click', () => this.closeSettings());
+    this.$('settings').addEventListener('click', (e) => { if (e.target.id === 'settings') this.closeSettings(); });
+    this.$('set-reset').addEventListener('click', () => {
+      const btn = this.$('set-reset');
+      if (btn.dataset.armed) { resetSettings(); return; }
+      btn.dataset.armed = '1';
+      btn.querySelector('span').textContent = 'Tap again to reset';
+    });
+    this.$('btn-settings').classList.toggle('custom', !isDefault());
     this.$('ed-close').addEventListener('click', () => this.closeEditor());
     this.$('editor').addEventListener('click', (e) => { if (e.target.id === 'editor') this.closeEditor(); });
     this.$('ed-name').addEventListener('change', (e) => {
@@ -590,7 +615,7 @@ export class UI {
       if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); this.$('btn-play').click(); }
       if (e.key >= '1' && e.key <= '4') this.$('speed').querySelectorAll('button')[+e.key - 1].click();
-      if (e.key === 'Escape') { this.closeEditor(); this.setTool('inspect'); }
+      if (e.key === 'Escape') { this.closeEditor(); this.closeSettings(); this.setTool('inspect'); }
     });
     this.renderPlay();
   }
@@ -603,13 +628,143 @@ export class UI {
       b.className = 'mode' + (this.map.mode === m.id ? ' on' : '');
       b.innerHTML = `${icon(m.icon, 18)}<span>${m.label}</span>`;
       b.addEventListener('click', () => {
-        this.map.setMode(m.id);
-        this.$('mode-label').textContent = m.label;
-        this.renderModes();
         pop.classList.add('hidden');
+        // The four map styles are a World Setting (remembered); the analysis modes are not.
+        const styles = settingInfo('mapDisplayMode').options;
+        if (styles.some((o) => o.value === m.id)) { if (setSetting('mapDisplayMode', m.id)) return; }
+        this.applyMapMode(m.id);
       });
       pop.appendChild(b);
     }
+  }
+
+  applyMapMode(id) {
+    const m = MODES.find((x) => x.id === id);
+    if (!m) return;
+    if (this.map.mode !== id) this.map.setMode(id);
+    this.$('mode-label').textContent = m.label;
+    this.renderModes();
+  }
+
+  // --- World Settings sheet ----------------------------------------------------------
+  buildSettings() {
+    const body = this.$('set-body');
+    body.innerHTML = '';
+    this.setRows = new Map();
+    for (const grp of SETTINGS_SCHEMA) {
+      const sec = document.createElement('section');
+      sec.className = 'set-sec';
+      sec.innerHTML = `<div class="set-sec-h">${icon(grp.icon, 15)}<span>${esc(grp.title)}</span></div>`;
+      for (const it of grp.items) {
+        const row = document.createElement('div');
+        row.className = `set-row ${it.type}`;
+        row.innerHTML = `<span class="set-ic">${icon(it.icon, 18)}</span><div class="set-txt"><b>${esc(it.label)}</b><small>${esc(it.desc)}</small></div>`;
+        if (it.type === 'toggle') {
+          const sw = document.createElement('button');
+          sw.className = 'switch';
+          sw.setAttribute('role', 'switch');
+          sw.setAttribute('aria-label', it.label);
+          sw.addEventListener('click', () => setSetting(it.key, !WORLD_SETTINGS[it.key]));
+          row.appendChild(sw);
+          row.querySelector('.set-txt').addEventListener('click', () => { if (!sw.disabled) sw.click(); });
+        } else if (it.type === 'range') {
+          const out = document.createElement('output');
+          out.className = 'set-val';
+          const input = document.createElement('input');
+          input.type = 'range';
+          input.min = it.min; input.max = it.max; input.step = it.step;
+          input.setAttribute('aria-label', it.label);
+          input.addEventListener('input', () => { out.textContent = formatSetting(it.key, +input.value); });
+          input.addEventListener('change', () => setSetting(it.key, +input.value));
+          const scale = document.createElement('div');
+          scale.className = 'set-scale';
+          scale.innerHTML = `<span>${formatSetting(it.key, it.min)}</span><span>${formatSetting(it.key, it.def)} default</span><span>${formatSetting(it.key, it.max)}</span>`;
+          const wrap = document.createElement('div');
+          wrap.className = 'set-slider';
+          wrap.append(input, scale);
+          row.append(out, wrap);
+        } else if (it.type === 'select') {
+          const seg = document.createElement('div');
+          seg.className = 'opt-seg';
+          seg.style.setProperty('--n', it.options.length);
+          for (const o of it.options) {
+            const b = document.createElement('button');
+            b.dataset.value = o.value;
+            b.textContent = o.label;
+            b.addEventListener('click', () => setSetting(it.key, o.value));
+            seg.appendChild(b);
+          }
+          row.appendChild(seg);
+        }
+        sec.appendChild(row);
+        this.setRows.set(it.key, row);
+      }
+      body.appendChild(sec);
+    }
+    const pre = this.$('set-presets');
+    pre.innerHTML = '';
+    for (const p of PRESETS) {
+      const b = document.createElement('button');
+      b.className = 'preset';
+      b.dataset.id = p.id;
+      b.title = p.desc;
+      b.innerHTML = `${icon(p.icon, 16)}<span>${esc(p.short || p.name)}</span>`;
+      b.addEventListener('click', () => applyPreset(p.id));
+      pre.appendChild(b);
+    }
+    const custom = document.createElement('span');
+    custom.className = 'preset custom';
+    custom.id = 'set-custom';
+    custom.innerHTML = `${icon('sliders', 16)}<span>Custom rules</span>`;
+    pre.appendChild(custom);
+  }
+
+  refreshSettings() {
+    if (!this.setRows) return;
+    for (const [key, row] of this.setRows) {
+      const it = settingInfo(key), v = WORLD_SETTINGS[key];
+      const off = it.requires ? !WORLD_SETTINGS[it.requires] : false;
+      row.classList.toggle('disabled', off);
+      if (it.type === 'toggle') {
+        const sw = row.querySelector('.switch');
+        sw.setAttribute('aria-checked', v ? 'true' : 'false');
+        sw.disabled = off;
+      } else if (it.type === 'range') {
+        const input = row.querySelector('input');
+        if (document.activeElement !== input) input.value = v;
+        input.disabled = off;
+        row.querySelector('.set-val').textContent = formatSetting(key, v);
+      } else if (it.type === 'select') {
+        row.querySelectorAll('.opt-seg button').forEach((b) => b.classList.toggle('on', b.dataset.value === v));
+      }
+    }
+    const act = activePreset();
+    this.$('set-presets').querySelectorAll('.preset[data-id]').forEach((b) => b.classList.toggle('on', !!act && act.id === b.dataset.id));
+    this.$('set-custom').classList.toggle('hidden', !!act);
+    const reset = this.$('set-reset');
+    reset.disabled = isDefault();
+    reset.dataset.armed = '';
+    reset.querySelector('span').textContent = 'Reset to defaults';
+    this.$('btn-settings').classList.toggle('custom', !isDefault());
+  }
+
+  openSettings() {
+    if (!this.setRows) this.buildSettings();
+    this.closePopovers();
+    this.closeEditor();
+    this.refreshSettings();
+    this.$('settings').classList.remove('hidden');
+    this.$('btn-settings').classList.add('on');
+  }
+
+  closeSettings() {
+    this.$('settings').classList.add('hidden');
+    this.$('btn-settings').classList.remove('on');
+  }
+
+  onRulesChanged() {
+    if (!this.$('settings').classList.contains('hidden')) this.refreshSettings();
+    else this.$('btn-settings').classList.toggle('custom', !isDefault());
   }
 
   renderPlay() {

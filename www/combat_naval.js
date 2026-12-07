@@ -9,9 +9,13 @@
 //    (cutting Gold/Oil income and weakening coastal defence) and land troops on enemy beaches,
 //    creating fortified beachheads that push inland with the land combat system.
 //  - Naval control zones (Naval map mode), level-of-detail rendering, God-Mode invasion tool.
+//  - World Settings: allowNavalInvasions stops AI landings and overseas wars (switching it off
+//    recalls AI invasion fleets at sea); allowAIWarDeclarations also stops overseas wars.
+//    Fleets keep fighting and blockading either way, and the God-Mode invasion always works.
 
 import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, project, cellLonLat } from './map.js';
 import { declareWar, isAllied, isTruce, log } from './nations.js';
+import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 import { drawShip, drawAnchorBadge, drawWake, drawRoute, drawLandingRings, drawBattleMarker } from './animations.js';
 
 const W = GRID_W, H = GRID_H, N = GRID_N;
@@ -565,7 +569,7 @@ class NavalSystem {
     for (const eId of enemies) {
       const E = g.nations[eId];
       const contact = n.neighbors.get(eId) || 0;
-      if (invasions < maxInv && n.navy.t >= 1 && g.day >= (n.invadeCooldown || 0) && (contact < 3 || g.rng() < 0.15) && g.rng() < 0.35) {
+      if (RULES.allowNavalInvasions && invasions < maxInv && n.navy.t >= 1 && g.day >= (n.invadeCooldown || 0) && (contact < 3 || g.rng() < 0.15) && g.rng() < 0.35) {
         if (this.planInvasion(n, E, {})) return;
       }
       const blockading = mine.some((f) => f.mission === 'blockade' && f.enemy === eId);
@@ -577,6 +581,7 @@ class NavalSystem {
 
   considerOverseasWar(n, myPorts) {
     const g = this.game;
+    if (!RULES.allowNavalInvasions || !RULES.allowAIWarDeclarations) return;
     if (n.enemies.size || g.day < n.warCooldown || n.overlord >= 0) return;
     if (n.manpower < n.maxManpower * 0.7 || n.navy.t < 2) return;
     let land = 0;
@@ -656,6 +661,7 @@ class NavalSystem {
       if (opts.forced && g.ui) g.ui.toast('No sea route found for that invasion.');
       return;
     }
+    if (!opts.forced && !RULES.allowNavalInvasions) return;
     if (!n.enemies.has(E.id)) {
       if (!opts.forced) return;
       declareWar(g, n.id, E.id, 'god');
@@ -675,6 +681,7 @@ class NavalSystem {
     const troops = Math.min(n.manpower * 0.35, t * n.maxManpower * 0.05);
     n.manpower -= troops;
     const f = this.newFleet(n.id, 'invade', route, { d, b, t }, port);
+    f.god = !!opts.forced;
     f.enemy = E.id;
     f.target = target;
     f.troops = troops;
@@ -1158,6 +1165,18 @@ class NavalSystem {
     return best;
   }
 
+  // World Settings switched naval invasions off: AI troop convoys at sea turn back home.
+  recallInvasions() {
+    const g = this.game;
+    let n = 0;
+    for (const f of this.fleets) {
+      if (f.dead || f.god || f.mission !== 'invade' || f.state !== 'sailing') continue;
+      this.sendHome(f);
+      n++;
+    }
+    if (n) log(g, `${n === 1 ? 'An invasion fleet turns' : `${n} invasion fleets turn`} back to port`, 'naval', []);
+  }
+
   godInvasion(cell, info) {
     const g = this.game, ui = g.ui;
     const n = ui.selectedNation();
@@ -1363,6 +1382,10 @@ export default {
     system = new NavalSystem(game);
     game.naval = system;
     game.map.addWaterLayer((ctx) => system.renderWater(ctx));
+    onSettingsChange((changes) => {
+      const c = changeOf(changes, 'allowNavalInvasions');
+      if (c && !c.value) system.recallInvasions();
+    });
     game.ui.registerTool({
       id: 'invade', label: 'Force naval invasion', icon: 'anchor', needsSelection: true, group: 'military',
       hint: (n) => `${n ? n.name : '—'} invades by sea… tap an enemy coast`,

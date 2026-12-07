@@ -11,10 +11,13 @@
 //  - Nuclear ICBM strikes: ballistic arc, blinding flash, shockwave, mushroom cloud, camera
 //    shake and a long-lived fallout crater that wipes out local defences and stability.
 // AI work is staggered: a few nations per frame, each every ~10 sim days.
+// World Settings switch puppets, coalitions, independence wars, tech progression and nukes
+// on and off live; the starting era lifts every nation to at least that era.
 
 import { GRID_W, GRID_H, GRID_N, NATION_LIMIT } from './map.js';
 import { declareWar, makePeace, isAllied, log, getWar, coreOf, formAlliance, dissolveAlliance, leaveAlliance } from './nations.js';
 import { drawMissile, drawFallout, drawFlightArc, drawTargetMarker, drawContrail } from './animations.js';
+import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf, startingEraIndex } from './settings.js';
 
 const W = GRID_W, H = GRID_H, N = GRID_N;
 
@@ -77,6 +80,7 @@ class Diplomacy {
       n.nextDip = game.day + game.rng() * THINK_DAYS;
       n.lastDip = game.day;
     }
+    this.applyStartingEra(true);
     game.addHook('capitalCaptured', (L, Wn) => this.onCapital(L, Wn));
     game.addHook('capitulation', (winner, loser) => this.onCapitulation(winner, loser));
     game.on('nationDied', ({ nation }) => {
@@ -124,6 +128,7 @@ class Diplomacy {
 
   onCapital(L, Wn) {
     const g = this.game;
+    if (!RULES.allowPuppetStates) return undefined;
     if (L.overlord >= 0 || Wn.overlord >= 0 || L.cells < 14) return undefined;
     if (this.puppetsOf(Wn.id).length >= MAX_PUPPETS) return undefined;
     const ratio = Wn.cells / Math.max(1, L.cells);
@@ -145,6 +150,7 @@ class Diplomacy {
 
   onCapitulation(winner, loser) {
     const g = this.game;
+    if (!RULES.allowPuppetStates) return undefined;
     if (loser.overlord >= 0 || winner.overlord >= 0 || loser.cells < 10) return undefined;
     if (this.puppetsOf(winner.id).length >= MAX_PUPPETS) return undefined;
     const p = 0.35 + (winner.cells > loser.cells * 2 ? 0.15 : 0);
@@ -186,6 +192,10 @@ class Diplomacy {
 
   checkCoalitions() {
     const g = this.game;
+    if (!RULES.allowAlliances) {
+      for (const al of [...g.alliances]) if (al.coalition !== undefined) dissolveAlliance(g, al);
+      return;
+    }
     for (const al of [...g.alliances]) {
       if (al.coalition === undefined) continue;
       const t = g.nations[al.coalition];
@@ -204,7 +214,7 @@ class Diplomacy {
         combined += mn.manpower;
         if (!leader || mn.manpower > leader.manpower) leader = mn;
       }
-      if (leader && combined > t.manpower * 1.15 && (t.enemies.size > 0 || g.rng() < 0.25)) {
+      if (RULES.allowAIWarDeclarations && leader && combined > t.manpower * 1.15 && (t.enemies.size > 0 || g.rng() < 0.25)) {
         declareWar(g, leader.id, t.id, 'coalition');
       }
     }
@@ -248,6 +258,35 @@ class Diplomacy {
   setEra(n, era) {
     n.era = Math.max(0, Math.min(3, era));
     n.research = Math.max(ERAS[n.era].at, Math.min(n.research, n.era < 3 ? ERAS[n.era + 1].at - 1 : n.research));
+  }
+
+  // World Settings starting era: every nation is at least in that era (raising it mid-game
+  // advances the laggards immediately; lowering it never sets anyone back).
+  applyStartingEra(quiet = false) {
+    const g = this.game, min = startingEraIndex();
+    let raised = 0;
+    for (const n of g.nations) {
+      if ((n.era || 0) >= min) continue;
+      this.setEra(n, min);
+      if (n.alive) raised++;
+    }
+    if (raised && !quiet) log(g, `${raised} nations advance to the ${ERAS[min].name} Era`, 'tech', []);
+    return raised;
+  }
+
+  // World Settings switched nuclear weapons off: AI missiles in flight are aborted.
+  abortMissiles() {
+    const g = this.game;
+    let n = 0;
+    for (const m of this.missiles) {
+      if (m.forced) continue;
+      const o = g.nations[m.owner];
+      if (o && o.alive) o.nukes++;
+      m.dead = true;
+      n++;
+    }
+    this.missiles = this.missiles.filter((m) => !m.dead);
+    if (n) log(g, `${n === 1 ? 'A nuclear missile is' : `${n} nuclear missiles are`} recalled and disarmed`, 'nuke', []);
   }
 
   // --- nuclear weapons ----------------------------------------------------------------------
@@ -323,7 +362,7 @@ class Diplomacy {
     let px = -(ty - ay) / L, py = dx / L;
     if (py > 0) { px = -px; py = -py; }
     const m = {
-      owner: n.id, enemy: E.id, target, from: [ax, ay], to,
+      owner: n.id, enemy: E.id, target, from: [ax, ay], to, forced: !!forced,
       ctrl: [(ax + to[0]) / 2 + px * h, (ay + ty) / 2 + py * h], len: L * 1.25 + 4, t: 0, trail: [], x: ax, y: ay,
     };
     this.missiles.push(m);
@@ -465,10 +504,9 @@ class Diplomacy {
       const elapsed = Math.max(0, g.day - (n.lastDip ?? g.day));
       n.lastDip = g.day;
       n.nextDip = g.day + THINK_DAYS * (0.75 + g.rng() * 0.5);
-      this.research(n, elapsed);
-      this.buildNukes(n);
-      this.considerNuke(n);
-      if (n.overlord >= 0) this.considerIndependence(n);
+      if (RULES.allowTechProgression) this.research(n, elapsed);
+      if (RULES.allowNukes) { this.buildNukes(n); this.considerNuke(n); }
+      if (n.overlord >= 0 && RULES.allowRevolts) this.considerIndependence(n);
       budget--;
     }
     this.coalitionTimer -= days;
@@ -541,6 +579,13 @@ export default {
     system = new Diplomacy(game);
     game.diplomacy = system;
     game.map.addLayer(27, (ctx, view) => system.renderUnder(ctx, view));
+    onSettingsChange((changes) => {
+      if (changeOf(changes, 'startingTechEra')) system.applyStartingEra();
+      const nk = changeOf(changes, 'allowNukes');
+      if (nk && !nk.value) system.abortMissiles();
+      const al = changeOf(changes, 'allowAlliances');
+      if (al && !al.value) system.checkCoalitions();
+    });
     game.ui.registerTool({
       id: 'puppet', label: 'Make puppet', icon: 'crown', needsSelection: true, group: 'diplomacy',
       hint: (n) => `${n ? n.name : '—'} takes a puppet… tap a country`,

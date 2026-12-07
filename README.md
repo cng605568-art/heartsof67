@@ -34,7 +34,7 @@ and Tech era, Force war / alliance / puppet / revolt, naval invasion, bombing ra
 **Launch nuke**, an Oil & resources map mode, and Scenario buttons for **New world** and **Replay this world**
 (same seed).
 
-**Visual upgrade (this version adds):** frontlines move as smooth sweeping waves instead of noisy
+**Visual upgrade:** frontlines move as smooth sweeping waves instead of noisy
 pixel static. A cell only falls easily when several neighbouring cells already belong to the attacker,
 1-pixel spikes collapse with it, and a smoothing pass erases isolated pixels and checkerboard noise.
 Freshly conquered land washes from a gold-white highlight into the conqueror's colour over 300 ms.
@@ -43,6 +43,15 @@ them in the direction of the push. Every country now has its national flag, draw
 (`www/flags.js`, no image files): the new **Flag territory** map mode paints each flag inside its borders
 and stretches it as the empire grows, and **Flag badges** keeps the classic colours with a crisp flag
 beside every country name. Rebels and spawned countries get a flag generated from their colour.
+
+**World Settings (this version adds):** a sliders button in the top-left corner opens the World Settings
+sheet, usable before you press Start and live during a game. Every rule applies instantly and is saved
+on the phone: AI war declarations, alliances and coalitions, puppet states, peace treaties (off = wars end
+only in unconditional surrender), revolts and revolt frequency, naval invasions, air warfare, paratroopers,
+nuclear weapons, tech progression, starting era, combat speed, terrain impact, supply and encirclement
+(cut-off pockets weaken and surrender), resource income and the map style. Quick presets: **Classic Ages of
+Conflict**, **Peaceful Sandbox (No AI Wars)** and **Total World War**, plus **Reset to defaults**. God Mode
+tools always work, whatever the rules.
 
 ## Get the APK
 
@@ -72,6 +81,7 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/diplomacy.js` | Puppet states, coalitions, independence wars, tech eras, warheads, ICBM strikes, fallout |
 | `www/animations.js` | Smooth front curves, chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
+| `www/settings.js` | World Settings: simulation rules, presets, saved on the device |
 | `www/flags.js` | Procedural national flags for every country (map textures, badges, HUD images) |
 | `www/world-110m.json` | Offline world map |
 

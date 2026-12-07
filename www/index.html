@@ -167,6 +167,49 @@
     #ed-stats span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
     #ed-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
 
+    /* world settings */
+    #btn-settings { position: fixed; top: calc(var(--sat) + var(--edge)); left: calc(var(--sal) + var(--edge)); width: 48px; height: 48px; border-radius: 24px;
+      display: grid; place-items: center; color: var(--text); }
+    #btn-settings:active, #btn-settings.on { color: #f0d58c; border-color: rgba(217, 180, 90, 0.35); }
+    #btn-settings.custom::after { content: ''; position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 4px; background: var(--gold);
+      box-shadow: 0 0 0 2px rgba(18, 24, 32, 0.95); }
+    #settings { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4, 8, 14, 0.5); pointer-events: auto; z-index: 5; }
+    .settings-card { width: min(600px, 94vw); max-height: calc(100dvh - 16px); padding: 12px 12px 10px; overscroll-behavior: contain; }
+    .set-head { display: flex; align-items: center; gap: 10px; }
+    .set-badge { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--gold-soft); color: #f0d58c; flex: none; }
+    .set-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .set-title b { font-size: 15px; font-weight: 650; }
+    .set-title span { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .presets { display: flex; gap: 6px; overflow-x: auto; margin: 10px -2px 2px; padding: 2px; scrollbar-width: none; touch-action: pan-x; }
+    .preset { display: flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 13px 0 10px; border-radius: 17px; background: rgba(255, 255, 255, 0.055);
+      font-size: 12px; font-weight: 600; color: #cfd7df; }
+    .preset:active { background: rgba(255, 255, 255, 0.1); }
+    .preset.on { background: var(--gold-soft); color: #f0d58c; box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.4); }
+    .preset.custom { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+    .set-sec { margin-top: 10px; }
+    .set-sec-h { display: flex; align-items: center; gap: 6px; margin: 0 2px 5px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+    .set-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px; min-height: 54px;
+      padding: 7px 10px; margin: 4px 0; border-radius: 13px; background: rgba(255, 255, 255, 0.035); transition: opacity .2s; }
+    .set-row.disabled { opacity: 0.42; }
+    .set-ic { color: var(--muted); display: grid; place-items: center; }
+    .set-txt { min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
+    .set-txt b { font-size: 13px; font-weight: 620; }
+    .set-txt small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+    .set-val { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 13px; color: #f0d58c; min-width: 46px; text-align: right; }
+    .set-slider, .set-row .opt-seg { grid-column: 2 / 4; }
+    .set-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: -2px; font-variant-numeric: tabular-nums; }
+    .opt-seg { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 3px; background: rgba(255, 255, 255, 0.05); border-radius: 11px; padding: 3px; }
+    .opt-seg button { min-height: 34px; padding: 0 4px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.15; }
+    .opt-seg button.on { background: var(--gold-soft); color: #f0d58c; }
+    .switch { position: relative; width: 48px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); flex: none; transition: background .18s; }
+    .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #dfe5ea;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); transition: transform .18s cubic-bezier(.2, .8, .2, 1), background .18s; }
+    .switch[aria-checked="true"] { background: var(--gold); }
+    .switch[aria-checked="true"]::after { transform: translateX(20px); background: #fffaf0; }
+    .set-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--glass-line); }
+    .set-foot .btn { background: rgba(255, 255, 255, 0.05); height: 36px; font-size: 12px; flex: none; }
+    .set-foot .legend { flex: 1; margin: 0; font-size: 11px; }
+
     /* loading */
     #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #1b3452 0%, #0c1826 75%);
       z-index: 10; transition: opacity .5s; pointer-events: auto; }
@@ -192,6 +235,8 @@
       .seg button { height: 30px; width: 34px; }
       #toast { bottom: calc(var(--sab) + var(--edge) + 54px); }
       #modepop { bottom: calc(var(--sab) + var(--edge) + 52px); }
+      #btn-settings { width: 42px; height: 42px; }
+      #btn-settings.custom::after { top: 7px; right: 7px; }
     }
     @media (orientation: portrait) {
       #drawer { width: auto; left: calc(var(--sal) + var(--edge)); top: auto; height: 62dvh; bottom: calc(var(--sab) + var(--edge) + 60px);
@@ -220,6 +265,8 @@
       </div>
       <div id="ticker" class="glass" role="status"></div>
     </div>
+
+    <button id="btn-settings" class="glass" data-icon="sliders" data-size="21" aria-label="World settings"></button>
 
     <div id="toolchip" class="glass hidden">
       <span id="toolchip-icon"></span>
@@ -298,6 +345,22 @@
           <button class="btn" id="ed-peace" data-icon="shield" data-size="16">Peace with all</button>
           <button class="btn" id="ed-release" data-icon="release" data-size="16">Grant independence</button>
           <button class="btn danger" id="ed-delete" data-icon="trash" data-size="16"><span>Delete country</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings" class="hidden">
+      <div class="card glass settings-card" role="dialog" aria-label="World settings">
+        <div class="set-head">
+          <div class="set-badge" data-icon="sliders" data-size="19"></div>
+          <div class="set-title"><b>World Settings</b><span>Simulation rules apply instantly, before or during a game</span></div>
+          <button id="set-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Close"></button>
+        </div>
+        <div id="set-presets" class="presets" role="group" aria-label="Presets"></div>
+        <div id="set-body"></div>
+        <div class="set-foot">
+          <button class="btn danger" id="set-reset" data-icon="refill" data-size="16"><span>Reset to defaults</span></button>
+          <p class="legend">God Mode tools always work, whatever the rules. Settings are saved on this device.</p>
         </div>
       </div>
     </div>

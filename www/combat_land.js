@@ -18,9 +18,17 @@
 //      days (the attacker is still widening its bulge), and older peninsulas fall to the
 //      surrounding nation with odds set by the balance of strength, so smoothing never stalls
 //      a stronger army's advance.
+// Supply: every few sim days the territory of every nation at war is split into connected
+// pieces. A piece cut off from the capital's landmass, bordered only by enemies and with no
+// sea supply (a coastline plus a port) or allied neighbour, is encircled: its starving troops
+// defend at 60%, and a pocket that stays cut off for 45 days surrenders to the encircling enemy.
+// World Settings: combatSpeed scales how often fronts are fought over, terrainImpact turns
+// terrain modifiers off (uniform ground, no plains sweeps), supplyEncirclements turns the
+// supply system off.
 
-import { GRID_W, GRID_N, NATION_LIMIT, TERRAIN } from './map.js';
-import { getWar } from './nations.js';
+import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, TERRAIN } from './map.js';
+import { getWar, isAllied, log } from './nations.js';
+import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 
 const SAMPLE_RATE = 0.4;           // samples per border cell per sim day (smooth fronts have fewer cells)
 const FRONT_REFRESH_MS = 320;
@@ -31,6 +39,11 @@ const SMOOTH_PER_DAY = 0.75;       // share of the border list re-checked per si
 const SMOOTH_MIN = 250;
 const SMOOTH_MAX = 6000;
 const FRESH_DAYS = 12;             // newly captured cells are not smoothed away for this long
+const FLAT = { def: 1.2, move: 0.72 };  // uniform ground used when terrain impact is off
+const SUPPLY_EVERY = 8;            // sim days between encirclement checks
+const STARVE_DAYS = 45;            // an encircled pocket surrenders after this long
+const STARVE_DEF = 0.6;            // defence of starving cut-off troops
+const POCKET_MAX_SHARE = 0.5;      // bigger pieces are a split front, not a pocket
 
 export class LandCombat {
   constructor(game) {
@@ -46,6 +59,22 @@ export class LandCombat {
     this.daysSinceFronts = 0;
     this.capturesThisSecond = 0;
     for (let i = 0; i < GRID_N; i++) this.refresh(i);
+    // supply / encirclement state
+    this.supplyTimer = SUPPLY_EVERY;
+    this.parent = new Int32Array(GRID_N);
+    this.cSize = new Int32Array(GRID_N);
+    this.cFlags = new Uint8Array(GRID_N);
+    this.cFoe = new Int32Array(GRID_N);
+    this.cutDay = new Float32Array(GRID_N).fill(-1);
+    this.cutMark = new Uint32Array(GRID_N);
+    this.cutEpoch = 0;
+    this.cutCells = [];
+    this.pockets = [];               // currently encircled pieces (for the HUD / tests)
+    this.supplyMods = game.addModLayer();
+    onSettingsChange((changes) => {
+      const c = changeOf(changes, 'supplyEncirclements');
+      if (c && !c.value) this.clearSupply();
+    });
   }
 
   borderTest(i) {
@@ -169,7 +198,7 @@ export class LandCombat {
       this.daysSinceFronts = 0;
     }
     if (days <= 0 || g.wars.size === 0) return;
-    const want = this.count * SAMPLE_RATE * days + this.carry;
+    const want = this.count * SAMPLE_RATE * days * RULES.combatSpeed + this.carry;
     let samples = Math.floor(want);
     this.carry = want - samples;
     samples = Math.min(samples, 60000);
@@ -190,14 +219,19 @@ export class LandCombat {
       if (b === a || b >= NATION_LIMIT || !na.enemies.has(b)) continue;
       this.resolve(c, t, a, b, d);
     }
-    this.smooth(days);
+    this.smooth(days * Math.max(1, RULES.combatSpeed));
+    this.supplyTimer -= days;
+    if (this.supplyTimer <= 0) {
+      this.supplyTimer = SUPPLY_EVERY;
+      if (RULES.supplyEncirclements) this.updateSupply();
+    }
   }
 
   resolve(c, t, a, b) {
     const g = this.game;
     const { nations, terrain, origin, rng, defMod, atkMod } = g;
     const na = nations[a], nb = nations[b];
-    const ter = TERRAIN[terrain[t]];
+    const ter = RULES.terrainImpact ? TERRAIN[terrain[t]] : FLAT;
     // Cohesion: lone spearheads stall, cells inside a bulge of the attacker fall fast.
     let w = SUPPORT_W[this.support(t, a)];
     // Beachheads and airborne pockets (atkMod bonus) may still break out of a small foothold.
@@ -247,7 +281,7 @@ export class LandCombat {
         if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
         const u = t + DIRS[d];
         if (u < 0 || u >= GRID_N || own[u] !== b || u === nb.capital) continue;
-        if (TERRAIN[g.terrain[u]].move < 0.74) continue;
+        if ((RULES.terrainImpact ? TERRAIN[g.terrain[u]] : FLAT).move < 0.74) continue;
         if (this.support(u, a) >= 4) this.capture(t, u, a, b);
       }
     }
@@ -300,6 +334,146 @@ export class LandCombat {
     }
     if (!flip) return;
     this.capture(this.neighbourOf(i, e1), i, e1, o);
+  }
+
+  // --- supply & encirclement --------------------------------------------------------------
+  // Typed arrays indexed by a piece's root cell keep this to two linear passes; cell lists are
+  // only built for the (rare) encircled pieces.
+  updateSupply() {
+    const g = this.game, own = g.owner, nations = g.nations, par = this.parent;
+    const size = this.cSize, flags = this.cFlags, foe = this.cFoe;
+    const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    // Connected pieces (4-neighbour) of every nation that is at war.
+    let any = false;
+    for (let y = 0; y < GRID_H; y++) {
+      for (let x = 0; x < GRID_W; x++) {
+        const i = y * GRID_W + x, o = own[i];
+        if (o >= NATION_LIMIT || nations[o].enemies.size === 0) { par[i] = -1; continue; }
+        any = true;
+        const l = x > 0 && own[i - 1] === o, u = y > 0 && own[i - GRID_W] === o;
+        if (l && u) {
+          const a = find(i - 1), b = find(i - GRID_W), r = a < b ? a : b;
+          par[a] = r; par[b] = r; par[i] = r;
+        } else if (l) par[i] = find(i - 1);
+        else if (u) par[i] = find(i - GRID_W);
+        else par[i] = i;
+      }
+    }
+    if (!any) { if (this.cutCells.length) this.clearSupply(); return; }
+    // Piece size and flags: 1 holds the capital, 2 coastal, 4 touches an ally, 8 touches an enemy.
+    const roots = [];
+    for (let i = 0; i < GRID_N; i++) {
+      if (par[i] < 0) continue;
+      const r = find(i);
+      if (r === i) { size[r] = 0; flags[r] = 0; foe[r] = -1; roots.push(r); }
+      size[r]++;
+      const o = own[i], n = nations[o];
+      if (i === n.capital) flags[r] |= 1;
+      if ((flags[r] & 14) === 14) continue;
+      const x = i % GRID_W;
+      for (let d = 0; d < 4; d++) {
+        if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
+        const j = i + DIRS[d];
+        if (j < 0 || j >= GRID_N) continue;
+        const p = own[j];
+        if (p === o) continue;
+        if (p === WATER) { flags[r] |= 2; continue; }
+        if (p >= NATION_LIMIT) continue;
+        if (n.enemies.has(p)) { flags[r] |= 8; foe[r] = p; } else if (!(flags[r] & 4) && isAllied(g, o, p)) flags[r] |= 4;
+      }
+    }
+    // Supply sources outside the land network: ports (sea supply), beachheads, air pockets.
+    const ports = new Set(), lifelines = new Set();
+    if (g.naval) {
+      for (const p of g.naval.ports) ports.add(p.owner);
+      for (const b of g.naval.beachheads) lifelines.add(b.cell);
+    }
+    if (g.air) for (const pk of g.air.pockets) lifelines.add(pk.cell);
+    const byNation = new Map();
+    for (const r of roots) {
+      const o = own[r];
+      let list = byNation.get(o);
+      if (!list) { list = []; byNation.set(o, list); }
+      list.push(r);
+    }
+    const cut = new Map();          // root -> cells of an encircled piece
+    for (const [id, list] of byNation) {
+      if (list.length < 2) continue;
+      const n = nations[id];
+      let main = list.find((r) => flags[r] & 1);
+      if (main === undefined) main = list.reduce((a, b) => (size[b] > size[a] ? b : a));
+      for (const r of list) {
+        if (r === main || !(flags[r] & 8) || (flags[r] & 4)) continue;
+        if (size[r] > n.cells * POCKET_MAX_SHARE) continue;
+        if ((flags[r] & 2) && ports.has(id)) continue;
+        cut.set(r, []);
+      }
+    }
+    if (cut.size) {
+      for (let i = 0; i < GRID_N; i++) {
+        if (par[i] < 0) continue;
+        const list = cut.get(find(i));
+        if (list) list.push(i);
+      }
+      if (lifelines.size) for (const [r, cells] of cut) if (cells.some((i) => lifelines.has(i))) cut.delete(r);
+    }
+    const epoch = ++this.cutEpoch;
+    const def = this.supplyMods.def;
+    const stamped = [], newCut = [], pockets = [], surrenders = [];
+    for (const [r, cells] of cut) {
+      let oldest = g.day;
+      for (const i of cells) {
+        if (this.cutDay[i] < 0) this.cutDay[i] = g.day;
+        if (this.cutDay[i] < oldest) oldest = this.cutDay[i];
+        this.cutMark[i] = epoch;
+        newCut.push(i);
+        if (def[i] !== STARVE_DEF) { def[i] = STARVE_DEF; stamped.push(i); }
+      }
+      const pocket = { owner: own[r], enemy: foe[r], cells: cells.length, since: oldest };
+      pockets.push(pocket);
+      if (g.day - oldest >= STARVE_DAYS && pocket.enemy >= 0) surrenders.push([{ cells }, pocket]);
+    }
+    // Pieces that got their supply back.
+    for (const i of this.cutCells) {
+      if (this.cutMark[i] === epoch) continue;
+      this.cutDay[i] = -1;
+      if (def[i] !== 1) { def[i] = 1; stamped.push(i); }
+    }
+    this.cutCells = newCut;
+    if (stamped.length) g.refreshMods(stamped);
+    this.pockets = pockets;
+    for (const [c, pocket] of surrenders) this.surrender(c, pocket);
+  }
+
+  surrender(c, pocket) {
+    const g = this.game, n = g.nations[pocket.owner], E = g.nations[pocket.enemy];
+    if (!n.alive || !E.alive || !n.enemies.has(E.id)) return;
+    let sx = 0, sy = 0;
+    g.scriptedTransfer = true;
+    for (const i of c.cells) {
+      if (g.owner[i] !== n.id) continue;
+      sx += i % GRID_W; sy += (i / GRID_W) | 0;
+      this.cutDay[i] = -1;
+      this.capDay[i] = g.day;
+      g.setOwner(i, E.id, -1);
+    }
+    g.scriptedTransfer = false;
+    n.manpower *= Math.max(0.6, 1 - c.cells.length / Math.max(1, n.cells + c.cells.length));
+    const war = getWar(g, n.id, E.id);
+    if (war) { if (war.a === E.id) war.gainA += c.cells.length; else war.gainB += c.cells.length; war.lastCapture = g.day; }
+    if (c.cells.length >= 4) {
+      log(g, `Out of supplies, ${n.name}'s encircled pocket of ${c.cells.length} cells surrenders to ${E.name}`, 'war', [E.id, n.id]);
+      const k = c.cells.length;
+      g.fx?.ring(sx / k + 0.5, sy / k + 0.5, { color: [232, 96, 72], radius: Math.min(14, 4 + Math.sqrt(k)), life: 1.3 });
+    }
+  }
+
+  clearSupply() {
+    const def = this.supplyMods.def, changed = [];
+    for (const i of this.cutCells) { this.cutDay[i] = -1; if (def[i] !== 1) { def[i] = 1; changed.push(i); } }
+    this.cutCells = [];
+    this.pockets = [];
+    if (changed.length) this.game.refreshMods(changed);
   }
 
   capture(from, to, a, b) {
