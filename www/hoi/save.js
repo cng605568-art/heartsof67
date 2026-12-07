@@ -25,13 +25,13 @@ async function tx(mode, fn) {
 }
 
 export async function saveGame(slot, data, meta) {
-  const rec = { slot, time: Date.now(), meta, data: JSON.stringify(data) };
+  const rec = { slot: String(slot), time: Date.now(), meta, data: JSON.stringify(data) };
   await tx('readwrite', (st) => st.put(rec));
   return rec;
 }
 export async function loadSave(slot) {
   try {
-    const rec = await tx('readonly', (st) => st.get(slot));
+    const rec = await tx('readonly', (st) => st.get(String(slot)));
     return rec ? JSON.parse(rec.data) : null;
   } catch (_) { return null; }
 }
@@ -42,5 +42,5 @@ export async function listSaves() {
   } catch (_) { return []; }
 }
 export async function deleteSave(slot) {
-  try { await tx('readwrite', (st) => st.delete(slot)); } catch (_) { /* nothing to delete */ }
+  try { await tx('readwrite', (st) => st.delete(String(slot))); } catch (_) { /* nothing to delete */ }
 }

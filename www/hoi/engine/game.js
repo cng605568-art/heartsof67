@@ -94,7 +94,7 @@ export class HoiGame {
   log(text, type = 'info', ids = []) {
     const e = { hours: this.hours, text, type, ids };
     this.history.push(e);
-    if (this.history.length > 300) this.history.shift();
+    if (this.history.length > (this.historyMax || 300)) this.history.shift();
     this.emit('log', e);
     return e;
   }
@@ -184,6 +184,7 @@ export class HoiGame {
 
   dayTick() {
     const t = dateOf(this.hours);
+    this.economy.batch = true;
     for (const n of this.nations) {
       if (!n.alive) continue;
       this.politicsDay(n);
@@ -193,6 +194,8 @@ export class HoiGame {
     this.focus.daily();
     for (const s of this.systems) s.daily?.();
     this.ai.daily();
+    this.economy.batch = false;
+    if (this.economy.dirty) this.economy.recount();
     if (t.d === 1) this.emit('month', t);
     this.emit('day', t);
   }

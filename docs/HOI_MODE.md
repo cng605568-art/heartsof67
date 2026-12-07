@@ -31,7 +31,9 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 - `hoi/scenario.js`: 1936 world: historical owner grid from `data/borders.js`, nations from
   `data/countries.js`, states (map provinces split by 1936 owner, small ones merged), provinces
   (tiles of about 10 cells inside each state), resources, factories, victory points, capitals.
-- `hoi/engine/*.js`: politics, economy, production, research, focus/effects, military, diplomacy, AI.
+- `hoi/engine/*.js`: politics, economy, production, research, focus/effects, AI; `military.js`
+  (divisions, movement, combat, supply, armies, offensives, military AI) and `war.js` (wars,
+  capitulation, peace conference, guarantees, pacts, historical events from `data/events.js`).
 - `hoi/ui/*.js`: top bar, bottom tabs, slide-up panels, country select, map input.
 - `hoi/save.js`: IndexedDB saves (slots, autosave, ironman).
 - `hoi/data/*`: countries, borders, resources, laws, advisors, spirits, tech, equipment, focus trees,
@@ -46,5 +48,5 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 ## Progress
 
 - [x] Step 1: foundation, main menu, 81 unique focus trees.
-- [ ] Step 2: war.
+- [x] Step 2: war (divisions, designer, armies and fronts, combat, supply, wars, capitulation, peace, events).
 - [ ] Step 3: sea, air, diplomacy, polish.

@@ -145,6 +145,17 @@ offers two modes:
   - **Map**: 1936 borders, states named after real regions plus the historical border states that
     changed hands (Sudetenland, Memel, Danzig and the Corridor, Bessarabia, Northern Transylvania,
     Southern Dobruja, Hatay and more), provinces, victory points and resources.
+  - **War**: divisions built from battalions and support companies in a division designer, trained
+    from manpower and equipment and reinforced in supply. Armies of up to 24 divisions under named
+    commanders take a front and hold or attack, building planning while they wait; or tap a counter
+    and send it anywhere. Hourly battles weigh organisation and strength, soft and hard attack
+    against defence and breakthrough, armour and piercing, combat width, terrain, entrenchment, forts
+    and supply. Divisions ship between friendly ports. War goals come from focuses, refused demands
+    or justification; factions, subjects and guarantors are called to arms; beaten countries
+    capitulate when they lose their victory points and a peace conference hands out what was won.
+  - **History**: the Italo-Ethiopian War, the Spanish Civil War (play either side), the Marco Polo
+    Bridge, guarantees to Poland, the Molotov-Ribbentrop Pact, the Baltic ultimatum, Weserubung,
+    Case Yellow, Italy's entry, Barbarossa, Pearl Harbor and more fire when history allows.
   - **Saves**: autosave on the first of every month, five manual slots and an ironman mode.
 
 Hearts of 67 is an original game: its mechanics follow the genre, but every name, text, icon and

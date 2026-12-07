@@ -31,6 +31,26 @@ const SPR = {
   ],
 };
 
+// Nationalist Spain exists only once the generals rise (event: The Spanish Civil War).
+const SPN = {
+  tag: 'SPN',
+  spirits: {
+    spn_africa: { name: 'Army of Africa', mod: { attack: 0.1, org: 0.05 } },
+    spn_fet: { name: 'FET y de las JONS', mod: { stab: 0.1, pp: 0.1 } },
+  },
+  focuses: [
+    F('spn_caudillo', 'Generalissimo', 7, 0, 'crown', { pp: 50, stab: 0.05 }, { ai: 9, desc: 'The junta at Burgos names Franco head of state and commander of all Nationalist forces.' }),
+    F('spn_africa', 'The Army of Africa', 6, 1, 'army', { spirit: 'spn_africa', xp: { army: 20 } }, { req: ['spn_caudillo'], ai: 8 }),
+    F('spn_unify', 'Decree of Unification', 8, 1, 'flag', { spirit: 'spn_fet' }, { req: ['spn_caudillo'], ai: 7 }),
+    F('spn_volunteers', 'Foreign Volunteers', 6, 2, 'fighter', { equip: { ftr: 30, lt: 20, art: 20 } }, { req: ['spn_africa'], ai: 7 }),
+    F('spn_north', 'The Northern Campaign', 7, 2, 'war', { xp: { army: 15 }, manpower: 40 }, { req: ['spn_africa', 'spn_unify'], ai: 7 }),
+    F('spn_madrid', 'Take Madrid', 7, 3, 'war', { wargoal: 'SPR', ws: 0.1 }, { req: ['spn_north'], ai: 7 }),
+    F('spn_victory', 'Year of Victory', 7, 4, 'star', { stab: 0.1, pp: 75 }, { req: ['spn_madrid'], avail: { not: { has: 'SPR' } }, ai: 6 }),
+    F('spn_neutral', 'Non-Belligerence', 6, 5, 'shield', { stab: 0.05 }, { req: ['spn_victory'], xor: ['spn_axis'], ai: 6 }),
+    F('spn_axis', 'Repay the Axis', 8, 5, 'handshake', { faction: { join: 'GER' } }, { req: ['spn_victory'], xor: ['spn_neutral'], ai: 1 }),
+  ],
+};
+
 const POR = {
   tag: 'POR',
   spirits: { por_estado: { name: 'Estado Novo', mod: { stab: 0.1, pp: 0.1 } }, por_empire: { name: 'Overseas Empire', mod: { resources: 0.1 } } },
@@ -373,4 +393,4 @@ const ICE = {
   ],
 };
 
-export const EUROPE_TREES = { SPR, POR, POL, CZE, AUS, HUN, ROM, YUG, BUL, GRE, ALB, TUR, FIN, EST, LAT, LIT, SWE, NOR, DEN, HOL, BEL, LUX, SWI, IRE, ICE };
+export const EUROPE_TREES = { SPR, SPN, POR, POL, CZE, AUS, HUN, ROM, YUG, BUL, GRE, ALB, TUR, FIN, EST, LAT, LIT, SWE, NOR, DEN, HOL, BEL, LUX, SWI, IRE, ICE };

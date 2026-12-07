@@ -40,7 +40,11 @@ export class Economy {
   }
 
   // Factory totals, resources, manpower and the derived civilian factory budget.
-  recount() {
+  // During the daily tick many changes arrive at once (focuses completing together); the totals are
+  // then recounted once at the end of the day.
+  recount(force = false) {
+    if (this.batch && !force) { this.dirty = true; return; }
+    this.dirty = false;
     const g = this.g;
     for (const n of g.nations) {
       n.civ = 0; n.mil = 0; n.dock = 0; n.refineries = 0;
@@ -78,7 +82,7 @@ export class Economy {
 
   daily() {
     const g = this.g;
-    if (g.day - this.tradeDay >= 7) { this.recount(); this.trade(); this.tradeDay = g.day; }
+    if (g.day - this.tradeDay >= 7) { this.recount(true); this.trade(); this.tradeDay = g.day; }
     for (const n of g.nations) {
       if (!n.alive) continue;
       this.construct(n);

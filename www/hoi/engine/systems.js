@@ -5,6 +5,8 @@
 
 import { GRID_N, NATION_LIMIT } from '../../map.js';
 import { RESOURCES } from '../data/resources.js';
+import { Military } from './military.js';
+import { Wars } from './war.js';
 
 const FACTION_COLORS = { Axis: [96, 96, 96], Allies: [70, 110, 190], Comintern: [170, 40, 40], 'Co-Prosperity Sphere': [220, 200, 120] };
 
@@ -13,12 +15,20 @@ export function registerSystems(game) {
   game.labelsDirty = 0;
 
   // ---- territory ------------------------------------------------------------------------------
-  game.setTileController = (t, nid, animate = true) => {
-    const old = t.controller ?? game.states[t.state].controller;
+  game.setTileController = (t, nid) => {
+    const s = game.states[t.state];
+    const old = t.controller ?? s.controller;
     if (old === nid) return;
+    for (const id of s.tiles) if (game.tiles[id].controller === undefined) game.tiles[id].controller = s.controller;
     t.controller = nid;
     for (const i of t.cells) setCell(game, i, nid);
     game.labelsDirty++;
+    // The state belongs to whoever holds most of its land.
+    const cnt = new Map();
+    for (const id of s.tiles) { const tt = game.tiles[id]; cnt.set(tt.controller, (cnt.get(tt.controller) || 0) + tt.cells.length); }
+    let best = s.controller, bc = -1;
+    for (const [c, v] of cnt) if (v > bc) { bc = v; best = c; }
+    if (best !== s.controller) { s.controller = best; game.econDirty = true; }
   };
   game.transferState = (s, nid, opts = {}) => {
     const oldOwner = s.owner;
@@ -42,6 +52,7 @@ export function registerSystems(game) {
     game.economy.recount();
     checkAlive(game, t, n);
     game.log(how === 'union' ? `${n.name} unites with ${t.name}` : `${n.name} annexes ${t.name}`, 'annex', [n.id, t.id]);
+    game.tension = Math.min(1, game.tension + (t.major ? 0.1 : 0.04));
   };
 
   // ---- demands (focus effect: demand) -----------------------------------------------------------
@@ -153,6 +164,14 @@ export function registerSystems(game) {
   // ---- save / restore -------------------------------------------------------------------------
   game.serialize = () => serialize(game);
   game.restore = (data) => restore(game, data);
+
+  // ---- armies and wars ------------------------------------------------------------------------
+  const mil = new Military(game);
+  game.military = mil;
+  const wars = new Wars(game, mil);
+  game.warsys = wars;
+  game.systems.push(mil, wars);
+  mil.spawnStartingArmies();
 }
 
 function setCell(game, i, nid) {
@@ -184,7 +203,7 @@ function makeSubject(game, n, t) {
 }
 
 export function strength(game, n) {
-  return n.mil * 3 + n.civ + (n.divisions ? n.divisions.length * 2 : 0) + Math.sqrt(n.manpower / 1000);
+  return n.mil * 3 + n.civ + (n.divCount || 0) * 2 + Math.sqrt(Math.max(0, n.manpower) / 1000);
 }
 function factionStrength(game, t, except) {
   const f = game.factionOf(t);

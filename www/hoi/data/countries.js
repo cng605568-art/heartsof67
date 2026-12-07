@@ -15,6 +15,7 @@ export const FLAGS_1936 = {
   SOV: { t: 'solid', c: ['#cc0000'], o: [['hammersickle', '#ffd700', 0.2, 0.32, 0.16], ['star', '#ffd700', 0.2, 0.12, 0.05]] },
   ITA: { t: 'v', c: ['#009246', W_, '#ce2b37'], o: [['shield', '#c8102e', 0.5, 0.5, 0.17, '#1f3f8f'], ['plus', W_, 0.11, 0.035, 0.5, 0.5]] },
   SPR: { t: 'h', c: ['#c60b1e', '#ffc400', '#6c2c80'] },
+  SPN: { t: 'h', c: ['#c60b1e', '#ffc400', '#ffc400', '#c60b1e'] },
   NSP: { t: 'h', c: ['#c60b1e', '#ffc400', '#c60b1e'], w: [1, 2, 1], o: [['eagle', '#1a1a1a', 0.5, 0.5, 0.19]] },
   PRC: { t: 'solid', c: ['#d81e06'], o: [['star', '#ffd700', 0.18, 0.28, 0.12], ['hammersickle', '#ffd700', 0.18, 0.62, 0.1]] },
   MAN: { t: 'solid', c: ['#f5d10e'], o: [['rect', '#c8102e', 0, 0, 0.33, 0.083], ['rect', '#1f4fa0', 0, 0.083, 0.33, 0.083], ['rect', W_, 0, 0.166, 0.33, 0.083], ['rect', '#111111', 0, 0.25, 0.33, 0.084]] },
@@ -73,6 +74,7 @@ export const COUNTRIES = [
 
   // ---- Europe --------------------------------------------------------------------------------
   C('SPR', 'Spanish Republic', 'es', [204, 160, 60], 'democratic', { d: 50, c: 22, f: 14, n: 14 }, 'Niceto Alcala-Zamora', 'Second Republic', 25, 8, 2, 2, 2, 1, [-3.7, 40.42, 'Madrid'], { short: 'Spain' }),
+  C('SPN', 'Nationalist Spain', 'es', [150, 112, 60], 'fascism', { d: 4, c: 1, f: 70, n: 25 }, 'Francisco Franco', 'Nationalist junta', 0.1, 0, 0, 0, 2, 1, [-3.7, 42.34, 'Burgos'], { short: 'Nationalists', dormant: true }),
   C('POR', 'Portugal', 'pt', [60, 130, 80], 'neutrality', { d: 10, c: 4, f: 20, n: 66 }, 'Antonio de Oliveira Salazar', 'Estado Novo', 7, 3, 1, 1, 2, 1, [-9.14, 38.72, 'Lisbon']),
   C('POL', 'Poland', 'pl', [196, 94, 112], 'neutrality', { d: 22, c: 6, f: 10, n: 62 }, 'Ignacy Moscicki', 'Sanation government', 34, 8, 4, 1, 2, 1, [21.01, 52.23, 'Warsaw']),
   C('CZE', 'Czechoslovakia', 'cz', [74, 150, 170], 'democratic', { d: 72, c: 10, f: 8, n: 10 }, 'Edvard Benes', 'First Republic', 15, 9, 6, 0, 2, 2, [14.42, 50.08, 'Prague']),

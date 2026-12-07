@@ -14,6 +14,7 @@ import { RESOURCES } from '../data/resources.js';
 import { MAJORS } from '../data/countries.js';
 import { saveGame, listSaves, loadSave, deleteSave } from '../save.js';
 import { GRID_W, NATION_LIMIT } from '../../map.js';
+import { attachMilitaryUI } from './military.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const fmt = (v) => {
@@ -48,6 +49,7 @@ export class HoiUI {
     game.on('changed', ({ n }) => { if (n && n.id === game.player) this.dirty = true; });
     game.on('day', () => { this.dirty = true; });
     game.on('month', () => this.autosave());
+    this.military = attachMilitaryUI(this);
     game.on('playerGone', () => this.popup({ title: 'Our nation has fallen', icon: 'flag', text: 'The government has ceased to exist. You can keep watching the world or return to the main menu.', options: [{ label: 'Keep watching' }, { label: 'Main menu', fn: () => { location.href = './index.html'; } }] }));
   }
   $(id) { return document.getElementById(id); }
@@ -252,6 +254,8 @@ export class HoiUI {
   startAs(id) {
     const g = this.g;
     g.player = id;
+    // Our armies wait for our orders (each can be handed to its general in the Army panel).
+    for (const a of g.nations[id].armies || []) a.auto = false;
     g.difficulty = this.difficulty;
     g.ironman = this.ironmanPick;
     for (const n of g.nations) g.refreshModifiers(n);
@@ -300,6 +304,7 @@ export class HoiUI {
       production: g.economy.freeFactories(n, 'mil') > 0 || g.economy.freeFactories(n, 'dock') > 0,
       construction: n.queue.length === 0 && n.availCiv > 0,
     };
+    if (this.alertsExtra) Object.assign(alerts, this.alertsExtra(n));
     for (const b of this.$('rail').children) {
       b.classList.toggle('on', this.panel === b.dataset.id || (b.dataset.id === 'focus' && !this.$('focusview').classList.contains('hidden')));
       b.querySelector('.dot')?.classList.toggle('hidden', !alerts[b.dataset.id]);
@@ -309,6 +314,7 @@ export class HoiUI {
   frame(dt, now) {
     if (this.g.player < 0) return;
     this.updateTop();
+    this.military?.frame();
     if (this.dirty && now - (this.renderAt || 0) > 400) {
       this.dirty = false;
       this.renderAt = now;
@@ -602,6 +608,7 @@ export class HoiUI {
   // ---- state card -----------------------------------------------------------------------------
   selectState(id, fly = false) {
     this.state = id;
+    if (id >= 0 && this.military) this.military.deselect();
     this.map.highlightProvince(id >= 0 ? id : null);
     const card = this.$('statecard');
     if (id < 0) { card.classList.add('hidden'); return; }
