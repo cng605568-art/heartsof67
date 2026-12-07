@@ -1,0 +1,50 @@
+# Hearts of 67 mode (HOI4-style grand strategy)
+
+The app has two modes, picked from the main menu:
+
+- **Sandbox**: the original AI-vs-AI simulator (index.html, main.js and the modules beside it).
+- **Hearts of 67**: a faithful Hearts of Iron IV style game. You play one country from 1936; every
+  other country is AI. Its own page is `hoi.html`, and its code lives in `www/hoi/`. It reuses the shared map
+  renderer (map.js, territory_gl.js), flags (flags.js) and audio.
+
+Mechanics follow HOI4. All text, icons and data values are original: no Paradox text, art or game
+files are used. Historical facts (borders, leaders, events) follow real history.
+
+## Build steps (one APK per step)
+
+1. **Foundation**: main menu, mode select, saves, 1936 world (historical borders, countries, flags,
+   leaders, states, provinces), country select, time (hourly ticks, speeds 1-5), politics (political
+   power, stability, war support, ideologies, laws, advisors, national spirits), industry
+   (factories, construction, resources, trade), production lines and stockpiles, research tree,
+   national focus engine with unique trees.
+2. **War**: divisions and the division designer, recruitment and deployment, generals and armies,
+   HOI4 combat, battle plans (front lines, offensives), supply, war goals and world tension,
+   factions, capitulation, peace conference, historical events, AI for every system, more unique
+   focus trees.
+3. **Sea, air, diplomacy, polish**: navies (task forces, missions, convoys, naval invasions), air
+   wings and missions, guarantees, military access, lend-lease, volunteers, puppets, occupation and
+   resistance, 1939 start date, unique trees for every remaining country, performance, polish.
+
+## Architecture
+
+- `hoi/main.js`: boots the page, builds the scenario, runs the loop (hourly ticks, daily economy).
+- `hoi/scenario.js`: 1936 world: historical owner grid from `data/borders.js`, nations from
+  `data/countries.js`, states (map provinces split by 1936 owner, small ones merged), provinces
+  (tiles of about 10 cells inside each state), resources, factories, victory points, capitals.
+- `hoi/engine/*.js`: politics, economy, production, research, focus/effects, military, diplomacy, AI.
+- `hoi/ui/*.js`: top bar, bottom tabs, slide-up panels, country select, map input.
+- `hoi/save.js`: IndexedDB saves (slots, autosave, ironman).
+- `hoi/data/*`: countries, borders, resources, laws, advisors, spirits, tech, equipment, focus trees,
+  events. `provnames.json` comes from `tools/build-hoi-names.mjs` (Natural Earth, public domain).
+
+- `hoi/data/regions.js`: historical states cut out of the modern map (Sudetenland, Memel, Danzig
+  and the Corridor, Bessarabia, Northern Transylvania, Hatay...) so demands and treaties move them.
+- `hoi/data/focus/`: one file per region of the world (`ger.js`, `majors.js`, `asia.js`,
+  `europe.js`, `world.js`), plus `small.js` (economy branches of small nations and the shared
+  programmes) and `lib.js` (helpers for common branches with per-country names).
+
+## Progress
+
+- [x] Step 1: foundation, main menu, 81 unique focus trees.
+- [ ] Step 2: war.
+- [ ] Step 3: sea, air, diplomacy, polish.

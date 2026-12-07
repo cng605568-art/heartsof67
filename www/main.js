@@ -58,6 +58,7 @@ import { UI, addIcon } from './ui.js';
 import { loadFlagManifest, preloadFlags, flagCode, onFlagsReady } from './flags.js';
 import { attachAudio } from './audio.js';
 import { WORLD_SETTINGS, onSettingsChange, changeOf, formatSetting, settingInfo } from './settings.js';
+import { MainMenu, shouldShowMenu, skipMenuOnce } from './menu.js';
 
 const EXTENSION_MODULES = [
   './cities.js',
@@ -263,6 +264,7 @@ async function boot() {
   game.cityRows = cityRows;
   game.restart = (s) => {
     const next = s ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
+    skipMenuOnce();
     window.location.hash = `seed=${next}`;
     window.location.reload();
   };
@@ -349,6 +351,12 @@ async function boot() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  game.openMenu = () => {
+    if (game.menu?.open) return;
+    game.menu = new MainMenu(game);
+    return game.menu.show();
+  };
+  if (shouldShowMenu()) await game.openMenu();
   game.ui.hideLoading();
 }
 

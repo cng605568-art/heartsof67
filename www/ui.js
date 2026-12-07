@@ -22,6 +22,7 @@ const ICONS = {
   layers: '<path d="M12 3.5 3 8l9 4.5L21 8z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16 9 4.5 9-4.5"/>',
   wand: '<path d="M4 20 14.5 9.5"/><path d="m13 3.5.8 2 2 .8-2 .8L13 9l-.8-2-2-.8 2-.8z"/><path d="m19 11 .5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>',
   edit: '<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   inspect: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/>',
   brush: '<path d="M18.6 3.4a2 2 0 0 1 2.9 2.9L12 15.8 9.2 13z"/><path d="M8.6 14c-2 0-3.3 1.4-3.3 3.3 0 1.1-.8 2-1.8 2.2 1.1.9 2.4 1.4 3.8 1.4 2.6 0 4.6-1.9 4.6-4.2"/>',
@@ -694,6 +695,10 @@ export class UI {
     };
     twoTap(this.$('btn-newworld'), 'New world', () => g.restart(null));
     twoTap(this.$('btn-replay'), 'Replay this world', () => g.restart(g.seed));
+    this.$('btn-mainmenu').addEventListener('click', () => {
+      this.$('drawer-close')?.click();
+      g.openMenu?.();
+    });
     const num = (id, apply) => this.$(id).addEventListener('change', (e) => {
       const n = this.selectedNation();
       const v = Math.max(0, Math.min(1e9, Number(e.target.value) || 0));

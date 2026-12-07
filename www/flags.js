@@ -572,6 +572,20 @@ function overlay(ctx, o, W, H, u) {
       break;
     }
     case 'union': drawUnion(ctx, 0, 0, W / 2, H / 2); break;
+    case 'hammersickle': {
+      // A crossed hammer and sickle (historical Soviet-style emblem).
+      const cx = X(o[2]), cy = Y(o[3]), r = o[4] * u;
+      ctx.lineCap = 'butt';
+      ctx.lineWidth = r * 0.2;
+      ctx.beginPath(); ctx.arc(cx + r * 0.08, cy - r * 0.08, r * 0.62, Math.PI * 0.62, Math.PI * 1.85); ctx.stroke();
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillRect(-r * 0.09, -r * 0.55, r * 0.18, r * 1.25);
+      ctx.fillRect(-r * 0.38, -r * 0.72, r * 0.76, r * 0.26);
+      ctx.restore();
+      break;
+    }
     case 'diag': ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill(); break;
     case 'hexagram': {
       const cx = X(o[2]), cy = Y(o[3]), r = o[4] * u;

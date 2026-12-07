@@ -1369,7 +1369,9 @@ export class MapRenderer {
   // distance transform runs inside that nation's bounding box. full = relabel everyone.
   computeLabels(full = true) {
     const g = this.game;
-    const { owner, nations } = g;
+    const { nations } = g;
+    // A mode can place labels on part of each nation's land only (Hearts of 67: its core states).
+    const owner = g.labelOwnerGrid ? g.labelOwnerGrid() : g.owner;
     const dist = this.dist;
     const W = GRID_W, H = GRID_H;
     const marks = g.labelNation;

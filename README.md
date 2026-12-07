@@ -121,6 +121,36 @@ voices (extra sounds are skipped instead of piling up), repeats of the same soun
 speeds up, the audio engine asks the phone for its largest buffer, the reverb is lighter and a limiter
 stops the mix from clipping.
 
+## Main menu and two game modes
+
+The app opens on a main menu over the live world map: **Continue** (your latest Hearts of 67
+campaign), **New game**, **Load game**, **Settings** (music and sound) and **Credits**. New game
+offers two modes:
+
+- **Sandbox**: everything above. Every country is AI; you watch, edit and change the rules. The God
+  drawer has a Main menu button to come back.
+- **Hearts of 67**: grand strategy from 1 January 1936 in the spirit of Hearts of Iron IV. Pick one
+  of 81 nations (the seven majors have their own cards) and lead it hour by hour:
+  - **Politics**: political power, stability, war support, four ideologies with popularity drift and
+    elections, conscription, economy and trade laws, advisors and national spirits.
+  - **National focus**: every nation has its own focus tree (about 2,800 focuses in total) with
+    historical and alternative paths, exclusive choices, demands for territory, claims, factions and
+    war goals. Smaller nations add their own economy branch and shared army, air, navy and
+    government programmes.
+  - **Industry**: civilian and military factories and dockyards, building slots, infrastructure,
+    forts, air and naval bases, refineries; construction queues; production lines with efficiency;
+    resources and weekly trade.
+  - **Research**: about 110 technologies in eleven categories with year penalties and focus bonuses,
+    including four doctrine schools.
+  - **Map**: 1936 borders, states named after real regions plus the historical border states that
+    changed hands (Sudetenland, Memel, Danzig and the Corridor, Bessarabia, Northern Transylvania,
+    Southern Dobruja, Hatay and more), provinces, victory points and resources.
+  - **Saves**: autosave on the first of every month, five manual slots and an ironman mode.
+
+Hearts of 67 is an original game: its mechanics follow the genre, but every name, text, icon and
+number in it was written for this app. Its code lives in `www/hoi/` and `www/hoi.html`; the plan is in
+[docs/HOI_MODE.md](docs/HOI_MODE.md).
+
 ## Get the APK
 
 1. Push to `main`. GitHub Actions (`.github/workflows/build-apk.yml`) builds a debug APK.
@@ -147,6 +177,8 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | File | What it does |
 | --- | --- |
 | `www/index.html` | Page, HUD markup and all CSS |
+| `www/menu.js` | Main menu over the paused world: continue, new game (Sandbox or Hearts of 67), load, settings, credits |
+| `www/hoi.html`, `www/hoi/` | The Hearts of 67 grand strategy mode (see docs/HOI_MODE.md) |
 | `www/main.js` | Boot, shared game state, 60 FPS loop, extension hooks |
 | `www/map.js` | World data, projection, rasterization, terrain, camera, renderer, labels, capture wave, flag layers |
 | `www/nations.js` | Countries, capitals, flags, AI, alliances, wars, revolts, history |
@@ -167,6 +199,7 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `tools/build-world.mjs` | Rebuilds `www/world.json` from a checkout of SVG World Map |
 | `tools/build-flags.mjs` | Rebuilds `www/flags/` from a checkout of country-flags |
 | `tools/build-cities.mjs` | Rebuilds `www/cities.json` from Natural Earth populated places |
+| `tools/build-hoi-names.mjs` | Rebuilds `www/hoi/data/provnames.json` (state and town names) from Natural Earth admin-1 and places |
 
 To rebuild the data (not needed for normal builds):
 
