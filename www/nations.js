@@ -217,7 +217,7 @@ export function newNation(game, props) {
     alliance: null, overlord: -1,
     enemies: new Set(), neighbors: new Map(), front: 0,
     nextThink: game.day + game.rng() * THINK_DAYS, capitalLostDay: -99999, warCooldown: game.day + 30 + game.rng() * 240,
-    label: null, lastCaptor: -1, annexLogged: false,
+    label: null, lastCaptor: -1, annexLogged: false, annexBy: -1,
   };
   game.nations.push(n);
   return n;
@@ -539,6 +539,7 @@ function evaluateWars(game) {
     if (!RULES.allowPeaceTreaties && !kind.startsWith('capitulate')) continue;
     if (kind.startsWith('capitulate')) {
       const loser = kind === 'capitulate-a' ? na : nb, winner = kind === 'capitulate-a' ? nb : na;
+      if (loser.annexBy >= 0) continue;            // already being annexed (see annexAll)
       if (game.runHook('capitulation', winner, loser, war)) continue;
       if (!RULES.allowPeaceTreaties) {
         log(game, `${loser.name} surrenders unconditionally and is annexed by ${winner.name}`, 'annex', [winner.id, loser.id]);
@@ -699,7 +700,7 @@ function considerAlliance(game, n) {
 // War AI
 // ---------------------------------------------------------------------------
 function considerWar(game, n) {
-  if (!RULES.allowAIWarDeclarations || n.overlord >= 0) return;
+  if (!RULES.allowAIWarDeclarations || n.overlord >= 0 || n.annexBy >= 0) return;
   const maxWars = n.cells > 900 ? 2 : 1;
   if (n.enemies.size >= maxWars || game.day < n.warCooldown) return;
   if (n.manpower < n.maxManpower * 0.6 || n.stability < 32) return;
@@ -709,7 +710,7 @@ function considerWar(game, n) {
   for (const [id, contact] of n.neighbors) {
     if (contact < 2) continue;
     const t = nations[id];
-    if (!t.alive || n.enemies.has(id) || isAllied(game, n.id, id) || isTruce(game, n.id, id)) continue;
+    if (!t.alive || t.annexBy >= 0 || n.enemies.has(id) || isAllied(game, n.id, id) || isTruce(game, n.id, id)) continue;
     let score = myP / blocPower(game, t);
     if (t.enemies.size) score *= 1.3;
     if (t.stability < 35) score *= 1.2;
@@ -766,7 +767,7 @@ function reviveNation(game, t) {
   t.enemies = new Set(); t.neighbors = new Map();
   t.alliance = null; t.overlord = -1;
   t.stability = 64; t.strength = 1; t.capitalLostDay = -99999;
-  t.annexLogged = false; t.lastCaptor = -1;
+  t.annexLogged = false; t.annexBy = -1; t.lastCaptor = -1;
   t.founded = game.day; t.nextThink = game.day + THINK_DAYS;
   t.gold = 150; t.oil = 20; t.blockadeLoss = 0; t.navy = { d: 0, b: 0, t: 0 };
   t.warDamage = 0; t.air = { f: 0, b: 0, p: 0 };
@@ -985,14 +986,19 @@ function relocateCapital(game, n) {
   }
 }
 
+// The loser's whole country goes to the winner. A real country floods over in a wave that rolls
+// out from the shared front across a couple of game weeks (combat_land.js annex), so the map
+// never snaps; scraps of a few cells are handed over at once.
 function annexAll(game, loser, winner) {
+  if (loser.annexBy >= 0) return;
   loser.annexLogged = true;
+  if (loser.cells > 12 && game.land?.annex && game.land.annex(loser.id, winner.id)) return;
   transferCells(game, loser.id, winner.id, () => true);
 }
 
 function processCapitalFall(game, loserId, winnerId) {
   const L = game.nations[loserId], W = game.nations[winnerId];
-  if (!L.alive) return;
+  if (!L.alive || L.annexBy >= 0) return;
   if (!W || !W.alive) { ensureCapital(game, L); return; }
   if (L.capital >= 0 && game.owner[L.capital] === loserId) return;
   if (game.runHook('capitalCaptured', L, W)) { ensureCapital(game, L); return; }

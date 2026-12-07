@@ -51,6 +51,7 @@ const PUSH_RATE = 0.16;              // control per sim day at the centre of a f
 const PUSH_RATE_MAX = 0.55;
 const PUSH_MERGE = 1.9;              // a won battle this close to a push reinforces it
 const PUSH_MAX = 1800;
+const ANNEX_DAYS = 12;               // game days an annexation wave takes to cross a country
 const CTRL_DECAY = 0.05;             // control per sim day lost by contested cells nobody presses
 const CTRL_IDLE = 3;                 // sim days without pressure before a contested cell starts to fade
 const CTRL_EVERY = 0.35;             // sim days between decay passes
@@ -278,7 +279,7 @@ export class LandCombat {
       const c = list[(rng() * this.count) | 0];
       const a = owner[c];
       const na = nations[a];
-      if (na.enemies.size === 0) continue;
+      if (na.enemies.size === 0 || na.annexBy >= 0) continue;
       const d = (rng() * 4) | 0;
       const x = c % GRID_W;
       if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
@@ -668,11 +669,76 @@ export class LandCombat {
     if (p.name && cells.length >= 6) log(g, `${p.name} surrenders to ${g.nations[a].name}`, 'war', [a, b]);
   }
 
+  // Annexation wave: the loser's remaining land is ordered by a noisy distance from the winner's
+  // land (Dijkstra over 8 neighbours, step cost scaled by the noise field so the wave bulges
+  // organically) and handed over front-first in about ANNEX_DAYS game days. Land the winner
+  // cannot reach overland (islands, enclaves) goes last.
+  annex(b, a) {
+    const g = this.game, { owner, nations } = g;
+    const nb = nations[b], na = nations[a];
+    if (!nb || !na || !nb.alive || !na.alive || a === b) return false;
+    const D = this.annexDist || (this.annexDist = new Int32Array(GRID_N));
+    D.fill(-1);
+    const B = 32, buckets = [];
+    for (let k = 0; k < B; k++) buckets.push([]);
+    let pending = 0;
+    const all = [];
+    for (let i = 0; i < GRID_N; i++) {
+      if (owner[i] !== b) continue;
+      all.push(i);
+      const x = i % GRID_W;
+      if ((x > 0 && owner[i - 1] === a) || (x < GRID_W - 1 && owner[i + 1] === a) ||
+          (i >= GRID_W && owner[i - GRID_W] === a) || (i + GRID_W < GRID_N && owner[i + GRID_W] === a)) {
+        D[i] = 0; buckets[0].push(i); pending++;
+      }
+    }
+    if (all.length === 0) return false;
+    if (pending === 0) {
+      // No shared border (an overseas conquest): start from the loser's land nearest the winner's capital.
+      const c = na.capital >= 0 ? na.capital : all[0];
+      const cx = c % GRID_W, cy = (c / GRID_W) | 0;
+      let best = all[0], bd = Infinity;
+      for (const i of all) { const d = ((i % GRID_W) - cx) ** 2 + (((i / GRID_W) | 0) - cy) ** 2; if (d < bd) { bd = d; best = i; } }
+      D[best] = 0; buckets[0].push(best); pending = 1;
+    }
+    const order = [], noise = this.noise;
+    for (let cur = 0; pending > 0; cur++) {
+      const bk = buckets[cur % B];
+      while (bk.length) {
+        const i = bk.pop(); pending--;
+        if (D[i] !== cur) continue;
+        order.push(i);
+        const x = i % GRID_W;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            if ((dx < 0 && x === 0) || (dx > 0 && x === GRID_W - 1)) continue;
+            const j = i + dy * GRID_W + dx;
+            if (j < 0 || j >= GRID_N || owner[j] !== b) continue;
+            const nd = cur + Math.max(1, Math.round((dx && dy ? 14 : 10) * noise[j]));
+            if (D[j] < 0 || nd < D[j]) { D[j] = nd; buckets[nd % B].push(j); pending++; }
+          }
+        }
+      }
+    }
+    if (order.length < all.length) for (const i of all) if (D[i] < 0) order.push(i);
+    nb.annexBy = a;
+    this.sweeps.push({ annex: true, pv: NO_PROVINCE, a, b, cells: order, idx: 0, carry: 0, rate: Math.max(25, order.length / ANNEX_DAYS) });
+    return true;
+  }
+
   runSweeps(days) {
     const g = this.game, { owner, nations } = g;
     this.sweeping = true;
     for (let s = this.sweeps.length - 1; s >= 0; s--) {
       const sw = this.sweeps[s];
+      if (sw.annex) {
+        if (!nations[sw.a].alive || !nations[sw.b].alive || this.runAnnex(sw, days)) {
+          if (nations[sw.b].annexBy === sw.a) nations[sw.b].annexBy = -1;
+          this.sweeps.splice(s, 1);
+        }
+        continue;
+      }
       const live = nations[sw.a].alive && nations[sw.b].alive && getWar(g, sw.a, sw.b);
       if (!live) { this.sweeps.splice(s, 1); continue; }
       const want = sw.rate * days * RULES.combatSpeed + sw.carry;
@@ -697,5 +763,28 @@ export class LandCombat {
       if (sw.idx >= sw.cells.length) this.sweeps.splice(s, 1);
     }
     this.sweeping = false;
+  }
+
+  // One step of an annexation wave; returns true once every cell has been handed over. The
+  // loser keeps no residual control: the land is surrendered, not fought over.
+  runAnnex(sw, days) {
+    const owner = this.game.owner;
+    const want = sw.rate * days * RULES.combatSpeed + sw.carry;
+    let n = Math.floor(want);
+    sw.carry = want - n;
+    while (n > 0 && sw.idx < sw.cells.length) {
+      const i = sw.cells[sw.idx++];
+      if (owner[i] !== sw.b) continue;
+      let src = -1;
+      const x = i % GRID_W;
+      if (x > 0 && owner[i - 1] === sw.a) src = i - 1;
+      else if (x < GRID_W - 1 && owner[i + 1] === sw.a) src = i + 1;
+      else if (i >= GRID_W && owner[i - GRID_W] === sw.a) src = i - GRID_W;
+      else if (i + GRID_W < GRID_N && owner[i + GRID_W] === sw.a) src = i + GRID_W;
+      this.capture(src, i, sw.a, sw.b);
+      if (this.chal[i] === sw.b) this.setControl(i, WATER, 0);
+      n--;
+    }
+    return sw.idx >= sw.cells.length;
   }
 }

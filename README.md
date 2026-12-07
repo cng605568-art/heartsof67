@@ -98,7 +98,8 @@ new `www/territory_gl.js`): the control field is blended bilinearly between cell
 A dark border runs along the 0.45 to 0.55 band where two nations meet, fronts at war get a warm glow, and
 nation colours sit semi-transparently over the terrain so mountains, deserts and forests show through.
 Province lines, the selected-country outline, flags, terrain and resources map modes all render through the
-same smooth pipeline. Invasions are also about 2.5x faster than the previous version (a big front moves
+same smooth pipeline. Annexations no longer snap either: a country that surrenders unconditionally floods
+over to the winner in a wave that rolls out from the front across about 12 game days. Invasions are also about 2.5x faster than the previous version (a big front moves
 visibly within seconds at 2x) while small countries still hold out for weeks. Phones without WebGL 2 fall
 back to the old renderer automatically.
 
