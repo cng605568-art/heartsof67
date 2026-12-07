@@ -110,6 +110,13 @@ back to the old renderer automatically.
    (it is also attached to each run under **Actions → Build Android APK → Artifacts**).
 3. Open the file to install (allow installs from your browser if Android asks).
 
+**Updating without uninstalling:** every build is signed with the same permanent key and gets a higher
+version number, so a new APK installs straight over the old one and keeps your settings. The key is kept in
+two repository secrets (**Settings → Secrets and variables → Actions**): `ANDROID_KEYSTORE_BASE64` (the
+keystore file in base64) and `ANDROID_KEYSTORE_PASSWORD` (alias `heartsof67`). Keep a backup of the keystore
+and its password: if they are lost, the next build needs one uninstall. Without the secrets the build still
+works but is signed with a one-off key (the release notes say which key signed each build).
+
 ## Run in a browser (optional)
 
 ```

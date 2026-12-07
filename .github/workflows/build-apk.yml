@@ -98,6 +98,58 @@ jobs:
           EOF
           cat "$JAVA_DIR/MainActivity.java"
 
+      - name: Version number
+        run: |
+          GRADLE=android/app/build.gradle
+          # Every build gets a higher versionCode so Android treats it as an update.
+          sed -i -E "s/versionCode [0-9]+/versionCode $((GITHUB_RUN_NUMBER + 100))/; s/versionName \"[^\"]*\"/versionName \"1.0.${GITHUB_RUN_NUMBER}\"/" "$GRADLE"
+          grep -E "versionCode|versionName" "$GRADLE"
+          echo "VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      # The APK is always signed with the same key, so a new build installs over the old one.
+      # The key lives in two repository secrets: ANDROID_KEYSTORE_BASE64 (the .jks file, base64)
+      # and ANDROID_KEYSTORE_PASSWORD (store and key password, alias "heartsof67"). Without them
+      # the build still works but uses a one-off key and will not install over an older build.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/heartsof67-release.jks"
+          rm -f "$KS"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ]; then
+            echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+            KPW="$KEYSTORE_PW"
+            echo "SIGNING=permanent key" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD secrets are not set. This APK is signed with a one-off key and will not install over an older build."
+            KPW="$(openssl rand -hex 16)"
+            echo "::add-mask::$KPW"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias heartsof67 -keyalg EC -groupname secp256r1 \
+              -validity 30 -storepass "$KPW" -keypass "$KPW" -dname "CN=Hearts of 67 (one-off)" > /dev/null 2>&1
+            echo "SIGNING=one-off key (signing secrets not set)" >> "$GITHUB_ENV"
+          fi
+          # Fails the build here (not halfway through Gradle) if the key or password is wrong.
+          keytool -list -keystore "$KS" -storepass "$KPW" -alias heartsof67 > /dev/null
+          echo "KEYSTORE_PASSWORD=$KPW" >> "$GITHUB_ENV"
+          cat >> android/app/build.gradle <<EOF
+
+          android {
+              signingConfigs {
+                  stable {
+                      storeFile file("$KS")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias "heartsof67"
+                      keyPassword System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  debug { signingConfig signingConfigs.stable }
+              }
+          }
+          EOF
+          tail -16 android/app/build.gradle
+
       - name: Copy web files into Android project
         run: npx cap sync android
 
@@ -109,6 +161,13 @@ jobs:
 
       - name: Rename APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+
+      - name: Check signature
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$APK_NAME" | tee signer.txt
+          grep -q "Hearts of 67" signer.txt
+          echo "CERT_SHA256=$(grep -m1 'SHA-256 digest' signer.txt | awk '{print $NF}')" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -128,4 +187,4 @@ jobs:
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Latest debug APK" \
-            --notes "Automatic build of ${GITHUB_SHA::7}. Download ${APK_NAME} on your phone and open it to install."
+            --notes "Automatic build of ${GITHUB_SHA::7}, version ${VERSION_NAME}, signed with the ${SIGNING} (certificate SHA-256 ${CERT_SHA256}). Download ${APK_NAME} on your phone and open it to install."
