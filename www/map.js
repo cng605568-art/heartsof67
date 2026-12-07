@@ -1523,6 +1523,8 @@ export class MapRenderer {
 
   drawCapitals(ctx) {
     const s = this.cam.scale;
+    this.capitalBoxes = [];
+    this.capitalStars = [];
     if (s < 2.4) return;
     const g = this.game, dpr = this.dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1546,6 +1548,7 @@ export class MapRenderer {
       for (const q of placed) if (Math.abs(q[0] - sx) < gap && Math.abs(q[1] - sy) < gap) { clash = true; break; }
       if (clash) continue;
       placed.push([sx, sy]);
+      this.capitalStars.push([sx, sy]);
       for (let k = 0; k < 10; k++) {
         const a = -Math.PI / 2 + (k * Math.PI) / 5;
         const rr = k % 2 ? r * 0.45 : r;
@@ -1577,6 +1580,7 @@ export class MapRenderer {
         boxes.push([bx, by, w + 2]);
         shown.push([x, y, t]);
       }
+      this.capitalBoxes = boxes;
       for (const [x, y, t] of shown) ctx.strokeText(t, x + r + 3, y);
       ctx.fillStyle = '#f4f1e8';
       for (const [x, y, t] of shown) ctx.fillText(t, x + r + 3, y);

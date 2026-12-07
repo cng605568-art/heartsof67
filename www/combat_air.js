@@ -5,8 +5,9 @@
 //    major cities and at airbases fire on anything flying past.
 //  - Tactical bombing (close air support) on frontline cells weakens local defence for a while,
 //    which is what breaks mountain and chokepoint stalemates.
-//  - Strategic bombing of ports, airbases, oil fields and capitals drains Gold, Oil and
-//    Stability and leaves scorched craters with rising smoke.
+//  - Strategic bombing of ports, airbases, oil fields, cities and capitals drains Gold, Oil and
+//    Stability and leaves scorched craters with rising smoke. A bombed city or capital loses
+//    troops and Gold at once and is left burning (cities.js), bleeding its owner while it burns.
 //  - Paratroopers drop behind the lines, near capitals or across the sea, forming pockets that
 //    fight outward and must link up with the main front before their supplies run out.
 //  - Air Superiority map mode, level-of-detail rendering and two God-Mode tools.
@@ -108,10 +109,18 @@ class AirSystem {
     this.ctrlSoft.width = ZW * 4; this.ctrlSoft.height = ZH * 4;
     this.ctrlSoftCtx = this.ctrlSoft.getContext('2d');
 
-    // Anti-air sites: every known capital city on the map (they defend whoever holds them).
+    // Anti-air sites: every known capital and every city of 2.5 million people or more (they
+    // defend whoever holds them).
     this.aaCells = [];
-    for (const n of game.nations) if (n.homeCapital >= 0 && n.capInfo) this.aaCells.push(n.homeCapital);
-    this.aaName = new Map(game.nations.filter((n) => n.homeCapital >= 0 && n.capInfo).map((n) => [n.homeCapital, n.capInfo[0]]));
+    this.aaName = new Map();
+    for (const n of game.nations) if (n.homeCapital >= 0 && n.capInfo) { this.aaCells.push(n.homeCapital); this.aaName.set(n.homeCapital, n.capInfo[0]); }
+    if (game.cities) {
+      for (const c of game.cities.list) {
+        if (c.pop < 2500 || this.aaName.has(c.cell)) continue;
+        this.aaCells.push(c.cell);
+        this.aaName.set(c.cell, c.name);
+      }
+    }
     const oil = [];
     for (let i = 0; i < N; i++) if (game.oil[i]) oil.push(i);
     this.oilCells = Int32Array.from(oil);
@@ -133,6 +142,7 @@ class AirSystem {
   }
 
   cityNear(x, y, R) {
+    if (this.game.cities) { const c = this.game.cities.near(x, y, R); return c ? c.name : null; }
     let best = null, bd = R;
     for (const c of this.aaCells) {
       const [cx, cy] = cellXY(c);
@@ -363,6 +373,14 @@ class AirSystem {
       cands.push({ type, cell, ref, w: value / (1 + wrapDist(x, y, bx, by) / 80) });
     };
     if (E.capital >= 0) push('capital', E.capital, null, 3);
+    // Cities: the biggest few the enemy holds, plus one at random.
+    if (g.cities) {
+      const own = g.cities.ownedBy(E.id).filter((c) => !c.star);
+      own.sort((a, b) => b.pop - a.pop);
+      const pick = own.slice(0, 3);
+      if (own.length > 3) pick.push(own[3 + Math.floor(g.rng() * (own.length - 3))]);
+      for (const c of pick) push('city', c.cell, c, 1.3 + 0.45 * c.size);
+    }
     for (const b of this.basesOf(E.id)) push('base', b.cell, b, E.air.f > 2 ? 3 : 1.8);
     if (g.naval) for (const p of g.naval.portsOf(E.id)) push('port', p.cell, p, 1.8 + (E.navy.d + E.navy.b) * 0.05);
     if (E.oilCells > 0) {
@@ -583,6 +601,7 @@ class AirSystem {
     def.air.f -= lostI;
     fl.f -= lostE;
     this.dogfights.push({ x: fl.x, y: fl.y, a: fl.owner, b: def.id, until: performance.now() + 1600, seed: Math.random() * 6 });
+    g.audio?.play('dogfight', { x: fl.x, y: fl.y });
     for (let k = 0; k < 3; k++) g.fx.flash(fl.x + (g.rng() - 0.5) * 2, fl.y + (g.rng() - 0.5) * 2, { radius: 0.6, life: 0.3 });
     const total = lostI + lostE + lostB + lostP;
     if (total >= 6) {
@@ -602,6 +621,7 @@ class AirSystem {
     const p0 = fl.p;
     fl.f -= lf; fl.b -= lb; fl.p -= lp;
     if (p0 > 0) fl.troops *= fl.p / p0;
+    g.audio?.play('flak', { x: fl.x, y: fl.y });
     for (let k = 0; k < 3; k++) {
       const x = fl.x + (g.rng() - 0.5) * 2.5, y = fl.y + (g.rng() - 0.5) * 2.5;
       g.fx.flash(x, y, { radius: 0.45, life: 0.25, color: [245, 210, 150] });
@@ -618,6 +638,7 @@ class AirSystem {
 
   blast(x, y, bombers, big) {
     const g = this.game;
+    g.audio?.play('bomb', { x, y, size: Math.min(3, 0.8 + bombers * 0.3) * (big ? 1.2 : 1) });
     const n = Math.min(6, 1 + bombers);
     for (let k = 0; k < n; k++) {
       const ex = x + (g.rng() - 0.5) * 3.2, ey = y + (g.rng() - 0.5) * 3.2;
@@ -666,12 +687,24 @@ class AirSystem {
       E.warDamage = Math.min(0.7, E.warDamage + 0.035 * fl.b);
       this.addCrater(tx, ty, 1.8, 'oil', CRATER_DAYS);
       log(g, `${A.name} sets the ${E.short} oil fields ablaze`, 'air', [A.id, E.id]);
+    } else if (info.type === 'city' && g.cities) {
+      const c = info.ref;
+      if (c && g.owner[c.cell] === E.id) {
+        const r = g.cities.strike(c, A, fl.b);
+        log(g, `Bombers from ${A.name} set ${c.name} ablaze${g.cities.lossText(r)}`, 'air', [A.id, E.id]);
+      }
     } else {
-      E.stability = Math.max(0, E.stability - 2.5 * fl.b);
-      E.gold = Math.max(0, E.gold - 30 * fl.b);
-      E.warDamage = Math.min(0.7, E.warDamage + 0.03 * fl.b);
-      E.manpower = Math.max(0, E.manpower - dens * 0.5 * fl.b);
-      log(g, `Bombers from ${A.name} strike ${E.capitalName || `the ${E.short} capital`}`, 'air', [A.id, E.id]);
+      E.manpower = Math.max(0, E.manpower - dens * 0.3 * fl.b);
+      const c = g.cities ? g.cities.capitalCity(E) : null;
+      if (c) {
+        const r = g.cities.strike(c, A, fl.b, { days: 30 });
+        log(g, `Bombers from ${A.name} strike ${E.capitalName || c.name}, leaving it in flames${g.cities.lossText(r)}`, 'air', [A.id, E.id]);
+      } else {
+        E.stability = Math.max(0, E.stability - 2.5 * fl.b);
+        E.gold = Math.max(0, E.gold - 30 * fl.b);
+        E.warDamage = Math.min(0.7, E.warDamage + 0.03 * fl.b);
+        log(g, `Bombers from ${A.name} strike ${E.capitalName || `the ${E.short} capital`}`, 'air', [A.id, E.id]);
+      }
     }
   }
 
@@ -955,10 +988,11 @@ class AirSystem {
     if (T.capital >= 0 && near(T.capital, 3)) target = { type: 'capital', cell: T.capital };
     if (!target) { const b = this.basesOf(tId).find((b) => near(b.cell, 3)); if (b) target = { type: 'base', cell: b.cell, ref: b }; }
     if (!target && g.naval) { const p = g.naval.portsOf(tId).find((p) => near(p.cell, 3)); if (p) target = { type: 'port', cell: p.cell, ref: p }; }
+    if (!target && g.cities) { const c = g.cities.near(x, y, 2.6, (k) => g.owner[k.cell] === tId); if (c) target = { type: 'city', cell: c.cell, ref: c }; }
     if (!target && g.oil[cell] && g.owner[cell] === tId) target = { type: 'oil', cell };
     const fl = target ? this.launch(A, 'strategic', target.cell, target, tId, { forced: true }) : this.launch(A, 'cas', cell, null, tId, { forced: true });
     if (!fl) { ui.toast(`${A.name} has no bombers ready.`); return; }
-    const what = target ? { capital: T.capitalName || 'the capital', base: target.ref?.name, port: `the port of ${target.ref?.name}`, oil: 'the oil fields' }[target.type] : 'the front';
+    const what = target ? { capital: T.capitalName || 'the capital', base: target.ref?.name, port: `the port of ${target.ref?.name}`, oil: 'the oil fields', city: target.ref?.name }[target.type] : 'the front';
     ui.toast(`${A.name}: ${fl.b} bombers away toward ${what}.`);
   }
 
@@ -1226,7 +1260,7 @@ export default {
     });
     game.ui.registerTool({
       id: 'bomb', label: 'Order bombing raid', icon: 'bomb', needsSelection: true, group: 'military',
-      hint: (n) => `${n ? n.name : '—'} bombs… tap a front, capital, port, airbase or oil field`,
+      hint: (n) => `${n ? n.name : '—'} bombs… tap a front, city, capital, port, airbase or oil field`,
       onTap: (cell, info) => system.godBomb(cell, info),
     });
     game.ui.registerTool({

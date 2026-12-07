@@ -53,7 +53,7 @@ nuclear weapons, tech progression, starting era, combat speed, terrain impact, s
 Conflict**, **Peaceful Sandbox (No AI Wars)** and **Total World War**, plus **Reset to defaults**. God Mode
 tools always work, whatever the rules.
 
-**New map, provinces and real flags (this version adds):** the world now comes from the
+**New map, provinces and real flags:** the world now comes from the
 [SVG World Map](https://github.com/raphaellepuschitz/SVG-World-Map) province layer: 236 countries and
 territories and about 3,300 provinces, converted once to the game grid, with a detailed coastline (lakes such
 as the Caspian, the Great Lakes and Lake Victoria stay open water). Overseas territories start as part of
@@ -67,6 +67,21 @@ their true proportions on badges and in the HUD; the hand-drawn flags remain for
 Somaliland and Northern Cyprus. In God Mode, tap the flag in a country's editor (or the **Flag** row) to
 give it any flag, its own flag back, or one drawn from its colour. The picker is built to take more flag
 sets later (historical flags for early eras and rebels).
+
+**Sound, cities and burning cities (this version adds):** the game now has music and sound, all synthesized
+live on the phone (no audio files). The score is generative and follows the fighting on screen: calm string
+pads and a soft mallet melody in peacetime, then minor keys, war drums, a low string ostinato, horns and snare
+rolls as wars spread, and a dark drone after a nuclear strike. Effects cover bombs, naval guns, flak,
+dogfights, beach landings, cities catching fire, nuclear launches (air-raid siren) and detonations, with short
+cues for wars, peace, alliances, revolts, fallen capitals and destroyed nations; distant gunfire and artillery
+follow the fronts you are looking at, and burning cities crackle. Sounds sit left or right by where they
+happen on screen. The speaker button under World Settings sets music and effects volume or mutes everything
+(saved on the phone). About 500 real cities (every capital and every city of 600k+ people) now sit on the map
+and change hands with the land under them. Bombers target cities as well as capitals: a bombed city costs its
+owner troops and Gold at once, then burns for weeks with flickering flames and rising smoke, draining Gold and
+manpower every day until the fire is out, and leaves scorched ground. Nuclear strikes set every city in the
+blast ablaze. The top bar and the country editor show how many of a country's cities are burning, and the
+God-Mode bombing raid can target any city.
 
 ## Get the APK
 
@@ -96,12 +111,16 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/diplomacy.js` | Puppet states, coalitions, independence wars, tech eras, warheads, ICBM strikes, fallout |
 | `www/animations.js` | Smooth front curves, chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
+| `www/audio.js` | Generative music, synthesized sound effects and ambience (Web Audio), volume and mute |
+| `www/cities.js` | Cities on the map, city bombing, fires, smoke and their cost to the owner |
+| `www/cities.json` | Offline city list (name, position, population, capital) |
 | `www/settings.js` | World Settings: simulation rules, presets, saved on the device |
 | `www/flags.js` | Real flag loading (bundled SVGs), drawn stand-in flags, map textures, badges, HUD images |
 | `www/flags/` | Bundled national flag SVGs and `manifest.json` (names, proportions, flag sets) |
 | `www/world.json` | Offline world: countries, provinces and coastline as lon/lat rings |
 | `tools/build-world.mjs` | Rebuilds `www/world.json` from a checkout of SVG World Map |
 | `tools/build-flags.mjs` | Rebuilds `www/flags/` from a checkout of country-flags |
+| `tools/build-cities.mjs` | Rebuilds `www/cities.json` from Natural Earth populated places |
 
 To rebuild the data (not needed for normal builds):
 
@@ -109,6 +128,7 @@ To rebuild the data (not needed for normal builds):
 cd tools && npm install
 node build-world.mjs /path/to/SVG-World-Map/src ../www/world.json
 node build-flags.mjs /path/to/country-flags ../www/flags
+node build-cities.mjs /path/to/ne_50m_populated_places_simple.geojson ../www/cities.json
 ```
 
 ## Credits
@@ -117,5 +137,7 @@ Map: [SVG World Map](https://github.com/raphaellepuschitz/SVG-World-Map) © Raph
 based on the Wikimedia Commons *Blank Map World* family. Province names from ISO 3166-2 via
 [country-region-data](https://github.com/country-regions/country-region-data) (MIT).
 Flags: [country-flags](https://github.com/hampusborgos/country-flags) by Hampus Nilsson (public domain).
+Cities: [Natural Earth](https://www.naturalearthdata.com/) populated places (public domain).
+Music and sound effects are generated in code and contain no samples.
 `tools/world-110m.json` (only used by the build tool to keep older country names): [Natural Earth](https://www.naturalearthdata.com/)
 (public domain) via [world-atlas](https://github.com/topojson/world-atlas) © Mike Bostock, ISC licence.

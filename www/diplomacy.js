@@ -369,11 +369,13 @@ class Diplomacy {
     n.lastNuke = g.day;
     g.fx.flash(ax, ay, { radius: 1.6, life: 0.6 });
     g.fx.smoke(ax, ay, { radius: 0.8, puffs: 4, life: 3 });
+    g.audio?.play('nukeLaunch', { x: ax, y: ay });
     log(g, `Launch detected: ${n.name} fires a nuclear missile at ${E.name}`, 'nuke', [n.id, E.id]);
     return m;
   }
 
   cityNear(x, y, R) {
+    if (this.game.cities) { const c = this.game.cities.near(x, y, R); return c ? c.name : null; }
     let best = null, bd = R;
     for (const [c, name] of this.cities) {
       const [cx, cy] = cellXY(c);
@@ -391,6 +393,7 @@ class Diplomacy {
     g.fx.ring(x, y, { color: [255, 210, 160], radius: 15, life: 1.7, width: 3 });
     g.fx.flash(x, y, { radius: 10, life: 1.3, color: [255, 200, 120] });
     g.fx.mushroom(x, y, { size: 1 });
+    g.audio?.play('nuke', { x, y });
     g.fx.smoke(x, y, { radius: 2.4, puffs: 8, life: 7, spread: 6 });
     if (g.fx.visible(x, y, 25)) { g.map.shake(9, 950); g.map.flashScreen(0.85); }
     let hit = 0;
@@ -416,6 +419,13 @@ class Diplomacy {
       for (const f of g.naval.fleets) if (wrapDist(x, y, f.x, f.y) <= NUKE_R + 1) f.dead = true;
     }
     this.fallout.push({ x, y, born: g.day, until: g.day + FALLOUT_DAYS, smoke: 0 });
+    // Every city caught in the blast burns for months.
+    if (g.cities) {
+      for (const c of g.cities.list) {
+        const d = wrapDist(x, y, c.x, c.y);
+        if (d <= NUKE_R + 1) g.cities.ignite(c, 3, 70 + (NUKE_R + 1 - d) * 6);
+      }
+    }
     if (A.alive) A.stability = Math.max(0, A.stability - 10);
     this.restamp();
     const city = this.cityNear(x, y, 5);

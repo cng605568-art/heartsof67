@@ -34,6 +34,9 @@ const ICONS = {
   refill: '<path d="M20 11.5A8 8 0 1 1 17.7 6"/><path d="M20 4v4.5h-4.5"/>',
   flag: '<path d="M5.5 21V4"/><path d="M5.5 4.5h11.5l-2.2 3.7 2.2 3.8H5.5"/>',
   chevR: '<path d="m9.5 6 6 6-6 6"/>',
+  volume: '<path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  volumeOff: '<path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
+  music: '<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.4 4.4"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   mountain: '<path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z"/>',
@@ -390,6 +393,7 @@ export class UI {
   // `cell` is the tapped cell when selecting from the map: its province is outlined and named.
   select(id, cell = -1) {
     const g = this.game;
+    if (id >= 0 && id !== this.selected) this.audio?.play('select');
     const pv = id >= 0 && cell >= 0 && g.provOf && g.provOf[cell] !== 0xffff ? g.provOf[cell] : -1;
     if (pv !== this.tapProvince) { this.tapProvince = pv; this.map.highlightProvince(pv); }
     this.selected = id;
@@ -443,6 +447,8 @@ export class UI {
     if (n.nukes > 0) parts.push(`${n.nukes} nuke${n.nukes === 1 ? '' : 's'}`);
     if (n.blockadeLoss > 0) parts.push('Blockaded');
     if (n.warDamage > 0.15) parts.push('Bombed');
+    const burning = g.cities ? g.cities.burningOf(n.id).length : 0;
+    if (burning) parts.push(`${burning} cit${burning === 1 ? 'y' : 'ies'} burning`);
     const foes = [...n.enemies].map((e) => g.nations[e]).filter((x) => x && x.alive);
     if (foes.length) parts.push(`At war: ${foes.slice(0, 2).map((x) => x.short).join(', ')}${foes.length > 2 ? ` +${foes.length - 2}` : ''}`);
     else parts.push('At peace');
@@ -456,6 +462,7 @@ export class UI {
   openEditor() {
     const n = this.selectedNation();
     if (!n) return;
+    this.audio?.play('open');
     this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
     this.$('ed-flag-name').textContent = this.flagLabel(n);
     this.$('ed-name').value = n.name;
@@ -493,7 +500,8 @@ export class UI {
       <div><span>Ports</span><b>${ports}${n.blockadeLoss > 0 ? ` · blockaded −${Math.round(n.blockadeLoss * 100)}%` : ''}</b></div>
       <div><span>Navy (docked / at sea)</span><b>${navy.d + navy.b} war · ${navy.t} tr / ${atSea.d + atSea.b} · ${atSea.t}</b></div>
       <div><span>Air force</span><b>${(n.air || {}).f || 0} ftr · ${(n.air || {}).b || 0} bmb · ${(n.air || {}).p || 0} para</b></div>
-      <div><span>Airbases</span><b>${this.game.air ? this.game.air.basesOf(n.id).length : 0}${n.warDamage > 0.02 ? ` · war damage −${Math.round(n.warDamage * 100)}%` : ''}</b></div>`;
+      <div><span>Airbases</span><b>${this.game.air ? this.game.air.basesOf(n.id).length : 0}${n.warDamage > 0.02 ? ` · war damage −${Math.round(n.warDamage * 100)}%` : ''}</b></div>
+      <div><span>Cities (burning)</span><b>${g.cities ? `${g.cities.ownedBy(n.id).length} (${g.cities.burningOf(n.id).length})` : '—'}</b></div>`;
     this.$('editor').classList.remove('hidden');
   }
   closeEditor() { this.closeFlagPicker(); this.$('editor').classList.add('hidden'); }
@@ -889,7 +897,46 @@ export class UI {
     btn.classList.toggle('primary', g.paused);
   }
 
-  closePopovers() { this.$('modepop').classList.add('hidden'); }
+  closePopovers() {
+    this.$('modepop').classList.add('hidden');
+    this.$('soundpop')?.classList.add('hidden');
+    this.$('btn-sound')?.classList.remove('on');
+  }
+
+  // --- sound ------------------------------------------------------------------------
+  attachSound(audio) {
+    this.audio = audio;
+    const btn = this.$('btn-sound'), pop = this.$('soundpop');
+    const music = this.$('snd-music'), sfx = this.$('snd-sfx'), mute = this.$('snd-mute');
+    const render = (p) => {
+      btn.innerHTML = icon(p.muted ? 'volumeOff' : 'volume', 21);
+      btn.classList.toggle('muted', p.muted);
+      btn.setAttribute('aria-label', p.muted ? 'Sound (muted)' : 'Sound');
+      music.value = p.music; sfx.value = p.sfx;
+      this.$('snd-music-val').textContent = `${Math.round(p.music * 100)}%`;
+      this.$('snd-sfx-val').textContent = `${Math.round(p.sfx * 100)}%`;
+      mute.classList.toggle('on', p.muted);
+      mute.innerHTML = `${icon(p.muted ? 'volume' : 'volumeOff', 16)}<span>${p.muted ? 'Unmute' : 'Mute all'}</span>`;
+    };
+    render(audio.prefs);
+    audio.onChange(render);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = pop.classList.contains('hidden');
+      this.$('modepop').classList.add('hidden');
+      pop.classList.toggle('hidden', !open);
+      btn.classList.toggle('on', open);
+    });
+    pop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    pop.addEventListener('click', (e) => e.stopPropagation());
+    music.addEventListener('input', () => audio.setPref('music', +music.value));
+    sfx.addEventListener('input', () => audio.setPref('sfx', +sfx.value));
+    sfx.addEventListener('change', () => audio.play('select'));
+    mute.addEventListener('click', () => audio.setPref('muted', !audio.prefs.muted));
+    document.addEventListener('click', (e) => {
+      if (!pop.classList.contains('hidden') && !e.target.closest('#soundpop, #btn-sound')) { pop.classList.add('hidden'); btn.classList.remove('on'); }
+    });
+  }
 
   setDrawer(open) {
     this.$('drawer').classList.toggle('open', open);

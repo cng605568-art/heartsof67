@@ -488,6 +488,7 @@ export class LandCombat {
     this.capDay[to] = g.day;
     g.setOwner(to, a, from);
     g.fx?.recordCapture(from, to, a, b);
+    g.audio?.noteCapture(to);
     this.capturesThisSecond++;
     if (!this.sweeping) this.provinceSurrender(to, a, b);
   }

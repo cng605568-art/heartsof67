@@ -898,6 +898,7 @@ class NavalSystem {
     this.beachheads.push({ cell, x: cx, y: cy, owner: n.id, enemy: victim, start: g.day, until: g.day + BEACH_DAYS });
     this.restampMods();
     g.fx.explosion(cx, cy, { radius: 2.2, color: [255, 220, 160] });
+    g.audio?.play('landing', { x: cx, y: cy });
     log(g, `${n.name} storms the beaches of ${g.nations[victim].name} and digs in a beachhead`, 'naval', [n.id, victim]);
     return true;
   }
@@ -1080,6 +1081,7 @@ class NavalSystem {
       bt.fx = 0.22 + Math.random() * 0.25;
       const x = bt.x + (Math.random() - 0.5) * 2.4, y = bt.y + (Math.random() - 0.5) * 2.4;
       g.fx.flash(x, y, { radius: 0.9, life: 0.35 });
+      g.audio?.play('cannon', { x, y });
       if (Math.random() < 0.35) g.fx.smoke(x, y, { radius: 0.5, puffs: 2, life: 2.5, spread: 0.6 });
     }
   }

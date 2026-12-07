@@ -1,7 +1,7 @@
 // main.js
-// Boots the simulator: loads the offline world (world.json: countries, provinces and coastline)
-// and the flag manifest, builds the shared game state, wires the map renderer, land combat,
-// animations and UI, then runs the 60 FPS loop.
+// Boots the simulator: loads the offline world (world.json: countries, provinces and coastline),
+// the city list (cities.json) and the flag manifest, builds the shared game state, wires the map
+// renderer, land combat, animations, UI and sound (audio.js), then runs the 60 FPS loop.
 //
 // ── Extension contract (Phase 2: combat_naval.js, combat_air.js, diplomacy.js) ──────────
 // Each module default-exports a "system" object. Every field is optional:
@@ -39,6 +39,10 @@
 // none), game.provCells / game.provStart (cells of province k are provCells[provStart[k] ..
 // provStart[k + 1]]), game.provTally[k] (Map nationId -> cells held, kept by setOwner) and
 // game.provinceAt(cell). Land captures apply the Province surrender rule (combat_land.js).
+// Cities: game.cities (cities.js) - list, near(x, y, r), ownedBy(id), strike(city, attacker,
+// bombers), ignite(city, power, days), burningOf(id). Sound: game.audio.play(name, { x, y, size })
+// for a map sound placed on screen (see SFX in audio.js); game.audio.noteCapture(cell) feeds the
+// battle ambience and the music's intensity.
 // Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income), warDamage (0..0.7, cuts
 // income, from strategic bombing), navy {d, b, t} and air {f, b, p}.
 // World Settings & Simulation Rules live in settings.js (game.settings = WORLD_SETTINGS). Every
@@ -52,9 +56,11 @@ import { LandCombat } from './combat_land.js';
 import { Animations } from './animations.js';
 import { UI, addIcon } from './ui.js';
 import { loadFlagManifest, preloadFlags, flagCode, onFlagsReady } from './flags.js';
+import { attachAudio } from './audio.js';
 import { WORLD_SETTINGS, onSettingsChange, changeOf, formatSetting, settingInfo } from './settings.js';
 
 const EXTENSION_MODULES = [
+  './cities.js',
   './combat_naval.js',
   './combat_air.js',
   './diplomacy.js',
@@ -243,10 +249,15 @@ function seedFromUrl() {
 }
 
 async function boot() {
-  const [world] = await Promise.all([loadWorld('./world.json'), loadFlagManifest()]);
+  const [world, cityRows] = await Promise.all([
+    loadWorld('./world.json'),
+    fetch('./cities.json').then((r) => (r.ok ? r.json() : { cities: [] })).then((d) => d.cities || []).catch(() => []),
+    loadFlagManifest(),
+  ]);
   const seed = seedFromUrl() ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
   window.history.replaceState(null, '', `#seed=${seed}`);
   const game = createGame(world, seed);
+  game.cityRows = cityRows;
   game.restart = (s) => {
     const next = s ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
     window.location.hash = `seed=${next}`;
@@ -273,6 +284,8 @@ async function boot() {
   game.settings = WORLD_SETTINGS;
   game.ui = new UI(game);
   onFlagsReady(() => game.ui.onFlagsReady?.());
+  attachAudio(game);
+  game.ui.attachSound(game.audio);
   await loadExtensions(game);
   game.ui.applyMapMode(WORLD_SETTINGS.mapDisplayMode);
   onSettingsChange((changes, meta) => applyRuleChanges(game, changes, meta));
