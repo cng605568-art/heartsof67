@@ -57,7 +57,7 @@ export const SETTINGS_SCHEMA = [
   {
     id: 'rules', title: 'Combat, economy & map', icon: 'mountain',
     items: [
-      { key: 'combatSpeed', type: 'range', def: 1, min: 0.25, max: 3, step: 0.05, icon: 'bolt', label: 'Combat speed',
+      { key: 'combatSpeed', type: 'range', def: 1, min: 0.25, max: 4, step: 0.05, icon: 'bolt', label: 'Combat speed',
         desc: 'How fast frontline waves advance.', unit: 'x' },
       { key: 'terrainImpact', type: 'toggle', def: true, icon: 'mountain', label: 'Terrain impact',
         desc: 'Mountain and forest defence bonuses, fast sweeps across open plains.' },

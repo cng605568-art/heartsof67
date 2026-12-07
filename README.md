@@ -68,7 +68,12 @@ Somaliland and Northern Cyprus. In God Mode, tap the flag in a country's editor 
 give it any flag, its own flag back, or one drawn from its colour. The picker is built to take more flag
 sets later (historical flags for early eras and rebels).
 
-**Sound, cities and burning cities (this version adds):** the game now has music and sound, all synthesized
+**Slower, grinding fronts (this version adds):** invasions now creep forward a few cells at a time like in
+*Ages of Conflict*, so a big war takes around a minute to play out at 8x instead of a country collapsing in
+seconds. Battles, breakthroughs and province surrenders all run at the new pace, and frozen fronts get more
+time before they count as a stalemate. **World Settings → Combat speed** (now up to 4x) still speeds it up.
+
+**Sound, cities and burning cities:** the game now has music and sound, all synthesized
 live on the phone (no audio files). The score is generative and follows the fighting on screen: calm string
 pads and a soft mallet melody in peacetime, then minor keys, war drums, a low string ostinato, horns and snare
 rolls as wars spread, and a dark drone after a nuclear strike. Effects cover bombs, naval guns, flak,

@@ -30,7 +30,13 @@ import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, NO_PROVINCE, TERRAIN } fro
 import { getWar, isAllied, log } from './nations.js';
 import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 
-const SAMPLE_RATE = 0.4;           // samples per border cell per sim day (smooth fronts have fewer cells)
+// Front pace: how fast land changes hands. Wars are meant to grind across a map over months and
+// years of game time (a big war takes on the order of a minute to play out at 8x), so fronts creep
+// forward a few cells at a time instead of countries collapsing in seconds. Everything that moves
+// a front (battles, breakthrough widening, province surrender) is scaled by it; the Combat speed
+// world setting multiplies on top.
+export const FRONT_PACE = 0.16;
+const SAMPLE_RATE = 0.4 * FRONT_PACE; // samples per border cell per sim day (smooth fronts have fewer cells)
 const FRONT_REFRESH_MS = 320;
 const DIRS = [-1, 1, -GRID_W, GRID_W];
 // Capture weight by how many of the 8 surrounding cells the attacker already holds.
@@ -278,7 +284,7 @@ export class LandCombat {
       if (this.orth(u, b) <= 1 && this.orth(u, a) >= 2) this.capture(t, u, a, b);
     }
     // Strong pushes over open ground widen sideways into a broad arc rather than a spearhead.
-    if (r > 0.58 && g.rng() < 0.65) {
+    if (r > 0.62 && g.rng() < 0.3) {
       for (let d = 0; d < 4; d++) {
         if ((d === 0 && x === 0) || (d === 1 && x === GRID_W - 1)) continue;
         const u = t + DIRS[d];
@@ -513,7 +519,7 @@ export class LandCombat {
     const cx = cell % GRID_W, cy = (cell / GRID_W) | 0;
     const d = (i) => ((i % GRID_W) - cx) ** 2 + (((i / GRID_W) | 0) - cy) ** 2;
     cells.sort((p, q) => d(p) - d(q));
-    this.sweeps.push({ pv, a, b, cells, idx: 0, carry: 0, rate: Math.max(6, cells.length / 3) });
+    this.sweeps.push({ pv, a, b, cells, idx: 0, carry: 0, rate: Math.max(1.5, cells.length / 14) });
     const p = g.provinces[pv];
     if (p.name && cells.length >= 6) log(g, `${p.name} surrenders to ${g.nations[a].name}`, 'war', [a, b]);
   }

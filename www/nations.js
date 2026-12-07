@@ -529,9 +529,11 @@ function evaluateWars(game) {
     if (war.exA > 80 && war.exB < 60) kind = 'capitulate-a';
     else if (war.exB > 80 && war.exA < 60) kind = 'capitulate-b';
     else if (age < 60) continue;
-    else if (age > 240 && net < base * 0.06 && war.exA > 40 && war.exB > 40) kind = 'treaty';
+    // (Fronts move slowly by design, see FRONT_PACE in combat_land.js, so a war gets well over a
+    // year before a frozen front counts as a stalemate.)
+    else if (age > 540 && net < base * 0.06 && war.exA > 40 && war.exB > 40) kind = 'treaty';
     else if (war.exA > 68 && war.exB > 68) kind = 'white';
-    else if (idle > 160) kind = 'stalemate';
+    else if (idle > 300) kind = 'stalemate';
     if (!kind) continue;
     // World rule: without peace treaties, only total defeat ends a war.
     if (!RULES.allowPeaceTreaties && !kind.startsWith('capitulate')) continue;
