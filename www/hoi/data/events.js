@@ -64,6 +64,13 @@ export const EVENTS = [
     options: [{ label: 'Guarantee them', fx: (a) => { a.guarantee('ENG', 'ROM'); a.guarantee('ENG', 'GRE'); a.guarantee('FRA', 'ROM'); a.guarantee('FRA', 'GRE'); } }, { label: 'Stay out', fx: () => {} }],
   },
   {
+    id: 'fall_weiss', date: [1939, 9, 1], until: [1941, 6], title: 'The Invasion of Poland', icon: 'battle', global: true,
+    who: () => 'GER', involves: () => ['GER', 'POL', 'ENG', 'FRA'],
+    check: (a) => a.alive('GER') && a.alive('POL') && !a.atWar('GER', 'POL') && a.ideology('GER') === 'fascism' && a.N('GER').wargoals.has(a.N('POL').id),
+    text: () => 'At dawn the old battleship Schleswig-Holstein opens fire on the Westerplatte while German armies cross the Polish border from three sides.',
+    options: [{ label: 'Case White', sub: 'Invade Poland', fx: (a) => a.declare('GER', 'POL') }, { label: 'Not yet', fx: () => {} }],
+  },
+  {
     id: 'molotov_ribbentrop', date: [1939, 8, 23], until: [1941, 5], title: 'The Molotov-Ribbentrop Pact', icon: 'handshake', global: true,
     who: () => 'SOV', involves: () => ['GER', 'SOV', 'POL', 'EST', 'LAT', 'LIT', 'FIN', 'ROM'],
     check: (a) => a.alive('GER') && a.alive('SOV') && a.ideology('GER') === 'fascism' && a.ideology('SOV') === 'communism' && !a.atWar('GER', 'SOV'),
@@ -76,7 +83,7 @@ export const EVENTS = [
   {
     id: 'soviet_poland', date: [1939, 9, 1], until: [1941, 6], title: 'The Soviet Invasion of Poland', icon: 'battle', news: true,
     who: () => 'SOV', involves: () => ['SOV', 'POL', 'GER'],
-    check: (a) => a.hasFlag('SOV', 'mr_pact') && a.atWar('GER', 'POL') && !a.atWar('SOV', 'POL') && a.surrender('POL') > 0.2,
+    check: (a) => a.hasFlag('SOV', 'mr_pact') && a.atWar('GER', 'POL') && !a.atWar('SOV', 'POL') && !a.inFaction('POL') && a.surrender('POL') > 0.2,
     text: () => 'With the Polish army broken in the west, the Red Army crosses the eastern border "to protect the Ukrainian and Belarusian populations".',
     options: [{ label: 'Cross the border', fx: (a) => a.declare('SOV', 'POL') }, { label: 'Stay out', fx: () => {} }],
   },
@@ -157,5 +164,6 @@ function startSpanishWar(a, lead) {
   a.equipment('SPN', { inf: 2500, art: 40, sup: 60 });
   a.equipment('SPR', { inf: 2000, art: 30, sup: 40 });
   a.later(45, (b) => { b.equipment('SPN', { inf: 1500, art: 30, lt: 30, ftr: 20 }); b.equipment('SPR', { inf: 1500, art: 24, lt: 40, ftr: 20 }); });
+  a.later(30, (b) => { b.volunteers('ITA', 'SPN', 3); b.volunteers('GER', 'SPN', 2); b.volunteers('SOV', 'SPR', 2); });
   if (lead && a.g.player === a.N('SPR').id) a.switchPlayer('SPN');
 }

@@ -128,6 +128,15 @@ class MilitaryUI {
     card.querySelector('#u-close').onclick = () => this.deselect();
     ui.addPanel('army', { icon: 'army', name: 'Army', render: () => this.panel() });
     ui.diplomacyExtra = (n) => this.diplomacy(n);
+    ui.stateExtra = (s) => {
+      let h = '';
+      if (s.resist > 0.01) h += `<div class="kv"><span>Resistance</span><b class="num neg">${pct(s.resist)}</b></div>`;
+      if (s.bomb > 0.01) h += `<div class="kv"><span>Bomb damage</span><b class="num neg">${pct(s.bomb)}</b></div>`;
+      let own = 0, foe = 0;
+      for (const id of s.tiles) for (const did of this.mil.tileDivs[id]) { const d = this.mil.divs.get(did); if (!d) continue; if (d.n === this.g.player) own++; else if (this.mil.hostile(this.g.player, d.n)) foe++; }
+      if (own || foe) h += `<div class="kv"><span>Divisions here</span><b class="num">${own ? `${own} ours` : ''}${own && foe ? ' · ' : ''}${foe ? `<span class="neg">${foe} enemy</span>` : ''}</b></div>`;
+      return h;
+    };
     ui.alertsExtra = (n) => ({ army: n.enemies.size > 0 && n.armies.some((a) => !a.front && a.divs.length && !a.auto) });
     ui.onMapTapHandler((cell, sx, sy) => this.onTap(cell, sx, sy));
     this.map.addLayer(28, (ctx, v) => this.drawFronts(ctx, v));
@@ -475,7 +484,10 @@ class MilitaryUI {
     card.querySelector('#u-body').innerHTML = divs.map((d) => this.divRow(d)).join('');
     const foot = card.querySelector('#u-foot');
     const manual = divs.some((d) => d.manual);
-    foot.innerHTML = `<button class="btn" id="u-halt">${icon('pause', 14)}Halt</button>${manual ? `<button class="btn" id="u-army">${icon('army', 14)}Army orders</button>` : ''}<button class="btn" id="u-done">${icon('check', 14)}Done</button>`;
+    const port = divs.every((d) => d.tile === divs[0].tile) && M.portSet.has(divs[0].tile) && M.ctrl(divs[0].tile) === g.player && g.playerNation.enemies.size > 0;
+    foot.innerHTML = `<button class="btn" id="u-halt">${icon('pause', 14)}Halt</button>${port ? `<button class="btn" id="u-inv">${icon('anchor', 14)}Naval invasion</button>` : manual ? `<button class="btn" id="u-army">${icon('army', 14)}Army orders</button>` : ''}<button class="btn" id="u-done">${icon('check', 14)}Done</button>`;
+    const bi = foot.querySelector('#u-inv');
+    if (bi) bi.onclick = () => this.ui.forces?.startInvasion(divs.map((d) => d.id));
     foot.querySelector('#u-halt').onclick = () => { for (const d of divs) { M.stop(d); d.manual = true; d.goal = d.tile; } this.renderCard(); };
     foot.querySelector('#u-done').onclick = () => this.deselect();
     const ba = foot.querySelector('#u-army');
@@ -560,7 +572,7 @@ class MilitaryUI {
     if (loose.length) html += `<div class="card row sp"><span>${loose.length} division${loose.length > 1 ? 's' : ''} without an army</span><button class="btn small" id="a-new">${icon('plus', 13)}New army</button></div>`;
     if (!n.armies.some((a) => a.divs.length) && !loose.length) html += '<div class="empty">No divisions. Train some in the Recruit tab.</div>';
     html += '</div>';
-    html += `<div class="legend" style="margin-top:6px">Give each army a front, then choose <b>Attack</b> to advance or <b>Hold</b> to defend. Tap a counter on the map to move divisions yourself.</div>`;
+    html += `<div class="muted" style="margin-top:8px;font-size:11.5px;line-height:1.5">Give each army a front, then choose <b>Attack</b> to advance or <b>Hold</b> to defend. Tap a counter on the map to move divisions yourself.</div>`;
     return html;
   }
   bindArmies(n) {
@@ -734,6 +746,9 @@ class MilitaryUI {
           ${atWar ? '' : `<button class="btn war" id="d-war" ${dec.ok ? '' : 'disabled'}>${icon('battle', 15)}Declare war<small>${dec.ok ? 'We hold a war goal' : esc(dec.why)}</small></button>`}
           ${atWar || n.wargoals.has(t.id) ? '' : n.justify && n.justify.target === t.id ? `<div class="card" style="padding:8px"><div class="row sp"><span>Justifying a war goal</span><b class="num">${n.justify.days} days</b></div></div>` : `<button class="btn" id="d-just" ${jus.ok ? '' : 'disabled'}>${icon('war', 15)}Justify war goal<small>${jus.ok ? `${W.justifyCost(n, t)} political power` : esc(jus.why)}</small></button>`}
           ${atWar || ally || guaranteed ? '' : `<button class="btn" id="d-guar" ${n.pp >= 25 ? '' : 'disabled'}>${icon('shield', 15)}Guarantee independence<small>25 political power</small></button>`}
+          ${atWar || g.hasAccess(n.id, t.id) ? '' : `<button class="btn" id="d-acc">${icon('army', 15)}Request military access<small>${W.accessWouldAccept(n, t) ? 'Likely to agree' : 'Likely to refuse'}</small></button>`}
+          ${!atWar && t.enemies.size ? `${W.lendLeaseOptions(n).slice(0, 3).map((o) => `<button class="btn" data-ll="${o.type}" data-amt="${o.amount}">${icon('trade', 15)}Send ${o.amount} ${esc(EQUIPMENT[o.type]?.short || o.type)}<small>Lend-lease</small></button>`).join('')}
+            <button class="btn" id="d-vol" ${W.canVolunteer(n, t).ok ? '' : 'disabled'}>${icon('recruit', 15)}Send volunteers<small>${W.canVolunteer(n, t).ok ? '2 divisions' : esc(W.canVolunteer(n, t).why)}</small></button>` : ''}
         </div></div>`;
     } else {
       html += '<div class="sec card muted" style="font-size:12px">Tap a country on the map to declare war, justify a war goal or guarantee its independence.</div>';
@@ -756,6 +771,11 @@ class MilitaryUI {
       };
       const bj = document.getElementById('d-just');
       if (bj) bj.onclick = () => { if (W.justify(n, t)) ui.toast(`Justifying a war goal against ${t.name}`); ui.renderPanel(); ui.updateTop(true); };
+      const ba = document.getElementById('d-acc');
+      if (ba) ba.onclick = () => { const r = W.requestAccess(n, t); ui.toast(r.ok ? (r.pending ? 'Request sent' : `${t.short} grants us military access`) : r.why); ui.renderPanel(); };
+      document.querySelectorAll('[data-ll]').forEach((b) => { b.onclick = () => { const c = W.lendLease(n, t, b.dataset.ll, +b.dataset.amt); ui.toast(c ? `Sent ${c} ${EQUIPMENT[b.dataset.ll]?.short || ''} to ${t.short}` : 'Nothing to send'); ui.renderPanel(); }; });
+      const bv = document.getElementById('d-vol');
+      if (bv) bv.onclick = () => { const c = W.sendVolunteers(n, t, 2); ui.toast(c ? `${c} divisions leave as volunteers for ${t.short}` : 'No divisions available'); ui.renderPanel(); };
       const bg = document.getElementById('d-guar');
       if (bg) bg.onclick = () => { if (n.pp >= 25 && W.guarantee(n, t)) { n.pp -= 25; ui.toast(`We guarantee the independence of ${t.name}`); } ui.renderPanel(); ui.updateTop(true); };
     }, 0);

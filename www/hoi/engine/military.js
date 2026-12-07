@@ -364,7 +364,7 @@ export class Military {
 
   // Order: march to a province (attacking enemy provinces on the way).
   order(d, dest, opts = {}) {
-    if (d.retreat) return false;
+    if (d.retreat || d.invading) return false;
     if (dest === d.tile) { d.path = null; d.attack = -1; return true; }
     const path = this.findPath(d, dest, opts);
     if (!path || !path.length) return false;
@@ -382,6 +382,9 @@ export class Military {
   supplyFactor(d) {
     const arr = this.supply.get(d.n);
     let v = arr ? arr[d.tile] : (this.ctrl(d.tile) === d.n ? 1 : 0.5);
+    // Armies overseas live on convoys.
+    const n = this.g.nations[d.n];
+    if (n.convoyShort > 0 && n.capital >= 0 && this.comp[d.tile] !== this.comp[this.g.scen.tileOf[n.capital]]) v *= 1 - n.convoyShort * 0.6;
     const s = this.g.tiles[d.tile].state;
     const cap = this.stateCap(s);
     if (this.stateUse[s] > cap) v *= cap / this.stateUse[s];
@@ -531,7 +534,7 @@ export class Military {
     const attackers = [];
     for (const id of [...b.atk]) {
       const a = this.divs.get(id);
-      if (!a || a.retreat || a.attack !== tile || !g.tiles[a.tile].adj.includes(tile)) { b.atk.delete(id); if (a && a.attack === tile) a.attack = -1; continue; }
+      if (!a || a.retreat || a.attack !== tile || (!g.tiles[a.tile].adj.includes(tile) && a.amph !== tile)) { b.atk.delete(id); if (a && a.attack === tile) a.attack = -1; continue; }
       const st = this.divStats(a);
       if (a.org < st.org * 0.08) { b.atk.delete(id); a.attack = -1; continue; }
       attackers.push(a);
@@ -548,8 +551,8 @@ export class Military {
       attackers.sort((x, y) => y.org - x.org);
       const lead = attackers[0];
       this.capture(tile, lead.n);
-      for (const a of attackers) a.attack = -1;
-      if (this.canEnter(lead.n, tile)) { this.placeDivision(lead, tile); lead.path = null; }
+      for (const a of attackers) if (a.amph !== tile) a.attack = -1;
+      if (this.canEnter(lead.n, tile) && lead.amph !== tile) { this.placeDivision(lead, tile); lead.path = null; }
       return;
     }
     b.hours++;
@@ -569,6 +572,13 @@ export class Military {
       const a = atkLine[(k + b.hours) % atkLine.length];
       dmgToAtk += this.shoot(t, a, tile, false);
     });
+    // Close air support from each side's planes over the battle.
+    const air = g.air;
+    if (air) {
+      const casA = air.casAt(atkSide, tile), casD = air.casAt(defLine[0].n, tile);
+      if (casA > 0) for (const t of defLine) { const d = casA * 0.0005 / defLine.length; t.org = Math.max(0, t.org - d); dmgToDef += d; }
+      if (casD > 0) for (const a of atkLine) { const d = casD * 0.0005 / atkLine.length; a.org = Math.max(0, a.org - d); dmgToAtk += d; }
+    }
     b.ratio = (dmgToDef + 0.01) / (dmgToAtk + 0.01);
     b.atkCount = attackers.length; b.defCount = defenders.length;
     // Broken divisions leave the line.
@@ -607,7 +617,10 @@ export class Military {
       const T = this.terrainOf(tile);
       mod += T.atk + T.armor * A.armorShare + (A.terrain[g.tiles[tile].terrain] || 0);
       mod += this.planningOf(a);
+      if (a.amph === tile) mod -= 0.5;
     }
+    // Whoever rules the sky over the battle fights better.
+    if (g.air) mod += (g.air.supAt(a.n, tile) - 0.5) * 0.3;
     if (sfA < 0.25) mod -= 0.5; else if (sfA < 0.5) mod -= 0.2;
     const strMul = (0.35 + 0.65 * a.str) * Math.max(0.15, a.eq);
     let shots = (A.soft * (1 - D.hard_) + A.hard * D.hard_) * strMul * Math.max(0.15, mod);
@@ -942,7 +955,7 @@ export class Military {
   marchToGoals(a) {
     for (const id of a.divs) {
       const d = this.divs.get(id);
-      if (!d || d.manual || d.retreat || d.attack >= 0 || d.goal < 0 || d.tile === d.goal) continue;
+      if (!d || d.manual || d.invading || d.retreat || d.attack >= 0 || d.goal < 0 || d.tile === d.goal) continue;
       const dest = d.path && d.path.length ? d.path[d.path.length - 1] : -1;
       if (dest === d.goal || (d.noPath || 0) > this.g.hours) continue;
       if (!this.order(d, d.goal, { friendlyOnly: true })) d.noPath = this.g.hours + 24 * 6;
@@ -959,7 +972,7 @@ export class Military {
         const ready = [];
         for (const id of a.divs) {
           const d = this.divs.get(id);
-          if (!d || d.manual || d.retreat || d.attack >= 0 || (d.path && d.path.length)) continue;
+          if (!d || d.manual || d.invading || d.retreat || d.attack >= 0 || (d.path && d.path.length)) continue;
           const st = this.divStats(d);
           if (d.org < st.org * 0.65 || d.str < 0.45 || d.eq < 0.35) continue;
           ready.push(d);
@@ -1026,6 +1039,7 @@ export class Military {
     }
     for (const a of [...n.armies]) if (!a.divs.length && n.armies.length > 1) this.disbandArmy(n, a);
     for (const a of n.armies) this.aiArmy(n, a, true);
+    this.aiGarrison(n);
     this.aiTemplates(n);
     this.aiRecruit(n);
   }
@@ -1069,6 +1083,28 @@ export class Military {
       for (const o of g.nations) if (o.alive && o.wargoals?.has(n.id)) { const w = o.divCount * 1.2 + 1; if (w > tw) { tw = w; threat = o.id; } }
       if (threat >= 0) this.peaceBorder(n, a, threat);
       else if (a.front) { a.front = null; a.mode = 'hold'; }
+    }
+  }
+  // At war the capital and the main ports keep a garrison against landings.
+  aiGarrison(n) {
+    const g = this.g;
+    if (!n.enemies.size || n.divCount < 6) return;
+    const want = [];
+    const cap = n.capital >= 0 ? g.scen.tileOf[n.capital] : -1;
+    if (cap >= 0 && this.ctrl(cap) === n.id) want.push(cap);
+    if (n.divCount >= 20) for (const p of this.ports) { if (want.length >= 3) break; if (this.ctrl(p) === n.id && g.tiles[p].vp >= 10 && p !== cap) want.push(p); }
+    for (const t of want) {
+      const here = this.tileDivs[t].some((id) => this.divs.get(id)?.n === n.id);
+      if (here) continue;
+      // The nearest division not on an attacking front goes.
+      let best = null, bd = Infinity;
+      for (const d of this.divs.values()) {
+        if (d.n !== n.id || d.attack >= 0 || d.invading || this.battles.has(d.tile) || d.garrison) continue;
+        if (this.comp[d.tile] !== this.comp[t]) continue;
+        const dist = this.distKm(d.tile, t);
+        if (dist < bd) { bd = dist; best = d; }
+      }
+      if (best && this.order(best, t, { friendlyOnly: true })) { best.manual = true; best.garrison = true; best.goal = t; if (best.army) this.assign(n, best.id, null); }
     }
   }
   enemyDivsNear(tiles, e) {
@@ -1210,7 +1246,7 @@ export class Military {
   save() {
     return {
       seq: this.seq, armySeq: this.armySeq,
-      divs: [...this.divs.values()].map((d) => [d.id, d.n, d.tpl, d.name, d.tile, +d.str.toFixed(3), +d.eq.toFixed(3), +d.org.toFixed(2), +d.xp.toFixed(3), d.army, d.goal, +d.ent.toFixed(2), d.manual ? 1 : 0]),
+      divs: [...this.divs.values()].map((d) => [d.id, d.n, d.tpl, d.name, d.tile, +d.str.toFixed(3), +d.eq.toFixed(3), +d.org.toFixed(2), +d.xp.toFixed(3), d.army, d.goal, +d.ent.toFixed(2), d.manual ? 1 : 0, d.vol ?? -1]),
     };
   }
   load(o) {
@@ -1218,8 +1254,8 @@ export class Military {
     for (const arr of this.tileDivs) arr.length = 0;
     this.battles.clear();
     this.seq = o.seq || 1; this.armySeq = o.armySeq || 1;
-    for (const [id, n, tpl, name, tile, str, eq, org, xp, army, goal, ent, manual] of o.divs || []) {
-      const d = { id, n, tpl, name, tile, str, eq, org, xp, path: null, prog: 0, need: 0, army, ent: ent || 0, goal: goal ?? -1, attack: -1, retreat: false, manual: !!manual };
+    for (const [id, n, tpl, name, tile, str, eq, org, xp, army, goal, ent, manual, vol] of o.divs || []) {
+      const d = { id, n, tpl, name, tile, str, eq, org, xp, path: null, prog: 0, need: 0, army, ent: ent || 0, goal: goal ?? -1, attack: -1, retreat: false, manual: !!manual, vol: vol ?? -1 };
       this.divs.set(id, d);
       this.tileDivs[tile].push(id);
     }

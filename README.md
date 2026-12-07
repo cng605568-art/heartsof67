@@ -153,10 +153,24 @@ offers two modes:
     and supply. Divisions ship between friendly ports. War goals come from focuses, refused demands
     or justification; factions, subjects and guarantors are called to arms; beaten countries
     capitulate when they lose their victory points and a peace conference hands out what was won.
+  - **Navy**: dockyards build battleships, carriers, cruisers, destroyers and submarines that join
+    fleets. Fleets patrol, strike enemy fleets, raid convoys or wait in port across about 520 sea
+    zones; battles every six hours sink ships escorts first. Convoys carry supply overseas and
+    raiders sink them. Divisions waiting in a port can make a naval invasion onto an enemy coast.
+  - **Air**: fighters, close air support and bombers fly in wings of 100 over air regions. Fighters
+    win superiority, which helps every battle beneath them; CAS hits enemy divisions in battle;
+    bombers wreck factories; naval bombers strike fleets.
+  - **Diplomacy**: military access, lend-lease of equipment, volunteers to other countries' wars,
+    guarantees, non-aggression pacts and factions. Occupied states give less and resist; garrisons
+    keep them quiet.
+  - **Start dates**: 1 January 1936, or 14 August 1939 on the eve of war (Munich, the Anschluss,
+    Franco's Spain and the war in China already done).
   - **History**: the Italo-Ethiopian War, the Spanish Civil War (play either side), the Marco Polo
     Bridge, guarantees to Poland, the Molotov-Ribbentrop Pact, the Baltic ultimatum, Weserubung,
     Case Yellow, Italy's entry, Barbarossa, Pearl Harbor and more fire when history allows.
   - **Saves**: autosave on the first of every month, five manual slots and an ironman mode.
+  - **Sound**: the same adaptive score as the Sandbox, with stingers for great-power wars and
+    capitulations and effects for battles and landings (toggle in the game menu).
 
 Hearts of 67 is an original game: its mechanics follow the genre, but every name, text, icon and
 number in it was written for this app. Its code lives in `www/hoi/` and `www/hoi.html`; the plan is in

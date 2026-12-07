@@ -81,6 +81,7 @@
       position: fixed; left: calc(6px + var(--sal)); top: calc(var(--top) + var(--sat) + 8px); z-index: 25;
       display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 12px;
       background: var(--panel); border: 1px solid var(--line);
+      max-height: calc(100dvh - var(--top) - var(--sat) - var(--sab) - 16px); overflow-y: auto; scrollbar-width: none; touch-action: pan-y;
     }
     #rail button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 9px; color: #cfcbbf; position: relative; }
     #rail button.on { background: var(--gold-soft); color: var(--gold2); box-shadow: inset 0 0 0 1px rgba(216,178,90,0.35); }
@@ -254,7 +255,8 @@
     #loading .box { text-align: center; }
     #loading h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: 0.12em; color: var(--gold2); }
     #loading p { margin: 0; color: var(--muted); }
-    @media (max-height: 430px) { :root { --top: 42px; } #rail button { width: 36px; height: 36px; } }
+    @media (max-height: 430px) { :root { --top: 42px; } #rail button { width: 36px; height: 34px; flex: none; } #rail { gap: 2px; padding: 4px; } }
+    #rail::-webkit-scrollbar { display: none; }
   </style>
 </head>
 <body>
@@ -290,7 +292,7 @@
   </div>
 
   <div id="select" class="hidden">
-    <div class="title"><h1>HEARTS OF 67</h1><p>1 January 1936. Choose a nation: a great power below, or tap any country on the map.</p></div>
+    <div class="title"><h1>HEARTS OF 67</h1><p id="sel-sub">1 January 1936. Choose a nation: a great power below, or tap any country on the map.</p></div>
     <div id="majors"></div>
     <div id="pickcard"><div class="pb scroll" id="pick-body"></div><div class="foot" id="pick-foot"></div></div>
   </div>

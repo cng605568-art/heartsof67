@@ -15,6 +15,7 @@ import { MAJORS } from '../data/countries.js';
 import { saveGame, listSaves, loadSave, deleteSave } from '../save.js';
 import { GRID_W, NATION_LIMIT } from '../../map.js';
 import { attachMilitaryUI } from './military.js';
+import { attachForcesUI } from './forces.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const fmt = (v) => {
@@ -50,6 +51,7 @@ export class HoiUI {
     game.on('day', () => { this.dirty = true; });
     game.on('month', () => this.autosave());
     this.military = attachMilitaryUI(this);
+    this.forces = attachForcesUI(this);
     game.on('playerGone', () => this.popup({ title: 'Our nation has fallen', icon: 'flag', text: 'The government has ceased to exist. You can keep watching the world or return to the main menu.', options: [{ label: 'Keep watching' }, { label: 'Main menu', fn: () => { location.href = './index.html'; } }] }));
   }
   $(id) { return document.getElementById(id); }
@@ -115,7 +117,7 @@ export class HoiUI {
   buildRail() {
     const rail = this.$('rail');
     rail.innerHTML = '';
-    const order = ['focus', 'politics', 'research', 'diplomacy', 'trade', 'construction', 'production', 'recruit', 'army', 'logistics'];
+    const order = ['focus', 'politics', 'research', 'diplomacy', 'trade', 'construction', 'production', 'recruit', 'army', 'logistics', 'air'];
     for (const id of order) {
       const p = this.panels[id];
       if (!p) continue;
@@ -202,6 +204,7 @@ export class HoiUI {
   openSelect() {
     const g = this.g;
     this.$('select').classList.remove('hidden');
+    if (g.start1939) this.$('sel-sub').textContent = '14 August 1939. War is weeks away. Choose a nation: a great power below, or tap any country on the map.';
     const box = this.$('majors');
     box.innerHTML = '';
     for (const tag of MAJORS) {
@@ -244,10 +247,16 @@ export class HoiUI {
     this.$('pick-foot').innerHTML = `
       <div class="tag">Difficulty</div>
       <div class="segs" id="pk-diff">${diffs.map(([k, l]) => `<button data-k="${k}" class="${k === this.difficulty ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="segs" id="pk-start"><button data-y="1936" class="${g.start1939 ? '' : 'on'}">1 Jan 1936</button><button data-y="1939" class="${g.start1939 ? 'on' : ''}">14 Aug 1939</button></div>
       <div class="segs"><button id="pk-iron" class="${this.ironmanPick ? 'on' : ''}">Ironman${this.ironmanPick ? ' on' : ' off'}</button><button id="pk-menu">Main menu</button></div>
       <button class="btn primary" id="pk-play" style="height:40px">${icon('play', 16)} Play as ${esc(n.short)}</button>`;
     for (const b of this.$('pk-diff').children) b.onclick = () => { this.difficulty = b.dataset.k; this.pick(id); };
     this.$('pk-iron').onclick = () => { this.ironmanPick = !this.ironmanPick; this.pick(id); };
+    for (const b of this.$('pk-start').children) b.onclick = () => {
+      const want = b.dataset.y === '1939';
+      if (want === !!g.start1939) return;
+      location.href = `./hoi.html${want ? '?start=1939' : ''}`;
+    };
     this.$('pk-menu').onclick = () => { location.href = './index.html'; };
     this.$('pk-play').onclick = () => this.startAs(id);
   }
@@ -261,7 +270,7 @@ export class HoiUI {
     for (const n of g.nations) g.refreshModifiers(n);
     this.$('select').classList.add('hidden');
     this.enterGame();
-    g.log(`You lead ${g.nations[id].name}. The year is 1936.`, 'info', [id]);
+    g.log(`You lead ${g.nations[id].name}. The year is ${g.start1939 ? 1939 : 1936}.`, 'info', [id]);
     this.openFocus();
   }
   enterGame() {
@@ -841,6 +850,7 @@ export class HoiUI {
       <button class="btn" id="m-resume">${icon('play', 16)} Resume</button>
       <button class="btn" id="m-save">${icon('save', 16)} ${g.ironman ? 'Save (ironman)' : 'Save game'}</button>
       <button class="btn" id="m-load" ${g.ironman ? 'disabled' : ''}>${icon('load', 16)} Load game</button>
+      <button class="btn" id="m-sound">${icon('sound', 16)} <span id="m-sound-l">${g.audio?.prefs.muted ? 'Sound: off' : 'Sound: on'}</span></button>
       <button class="btn" id="m-quit">${icon('left', 16)} Quit to main menu</button></div></div>`;
     m.classList.remove('hidden');
     const close = () => { m.classList.add('hidden'); g.paused = this.wasPaused; this.wasPaused = undefined; this.updateTop(true); };
@@ -850,6 +860,12 @@ export class HoiUI {
       this.saveMenu();
     };
     this.$('m-load').onclick = () => this.loadMenu();
+    this.$('m-sound').onclick = () => {
+      const a = g.audio;
+      if (!a) return;
+      a.setPref('muted', !a.prefs.muted);
+      this.$('m-sound-l').textContent = a.prefs.muted ? 'Sound: off' : 'Sound: on';
+    };
     this.$('m-quit').onclick = async () => { if (g.ironman) await this.saveTo('ironman'); location.href = './index.html'; };
   }
   async saveTo(slot) {

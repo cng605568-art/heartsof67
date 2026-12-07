@@ -7,6 +7,8 @@ import { GRID_N, NATION_LIMIT } from '../../map.js';
 import { RESOURCES } from '../data/resources.js';
 import { Military } from './military.js';
 import { Wars } from './war.js';
+import { Navy } from './navy.js';
+import { Air } from './air.js';
 
 const FACTION_COLORS = { Axis: [96, 96, 96], Allies: [70, 110, 190], Comintern: [170, 40, 40], 'Co-Prosperity Sphere': [220, 200, 120] };
 
@@ -121,7 +123,7 @@ export function registerSystems(game) {
     if (!f || game.factionOf(n)) return false;
     f.members.add(n.id);
     n.faction = f.id;
-    game.log(`${n.name} joins the ${f.name}`, 'diplomacy', [n.id, f.leader]);
+    game.log(`${n.name} joins ${/^the /i.test(f.name) ? f.name : `the ${f.name}`}`, 'diplomacy', [n.id, f.leader]);
     game.emit('changed', { n, what: 'faction' });
     return true;
   };
@@ -168,10 +170,16 @@ export function registerSystems(game) {
   // ---- armies and wars ------------------------------------------------------------------------
   const mil = new Military(game);
   game.military = mil;
+  const navy = new Navy(game, mil);
+  game.navy = navy;
+  const air = new Air(game, mil, navy);
+  game.air = air;
   const wars = new Wars(game, mil);
   game.warsys = wars;
-  game.systems.push(mil, wars);
+  game.systems.push(mil, navy, air, wars);
   mil.spawnStartingArmies();
+  navy.spawnStartingFleets();
+  air.spawnStartingAir();
 }
 
 function setCell(game, i, nid) {
@@ -229,7 +237,7 @@ function serialize(game) {
     o.extra = game.systems.reduce((acc, s) => (s.saveNation ? { ...acc, ...s.saveNation(n) } : acc), {});
     return o;
   });
-  const states = game.states.map((s) => ({ o: s.owner, c: s.controller, civ: s.civ, mil: s.mil, dock: s.dock, infra: s.infra, slots: s.slots, b: s.b, cores: s.cores, res: s.res }));
+  const states = game.states.map((s) => ({ o: s.owner, c: s.controller, civ: s.civ, mil: s.mil, dock: s.dock, infra: s.infra, slots: s.slots, b: s.b, cores: s.cores, res: s.res, r: s.resist ? +s.resist.toFixed(3) : undefined }));
   const tiles = [];
   for (const t of game.tiles) if (t.controller !== undefined && t.controller !== game.states[t.state].controller) tiles.push([t.id, t.controller]);
   return {
@@ -258,7 +266,7 @@ function restore(game, d) {
   d.states.forEach((o, k) => {
     const s = game.states[k];
     s.owner = o.o; s.controller = o.c; s.civ = o.civ; s.mil = o.mil; s.dock = o.dock; s.infra = o.infra; s.slots = o.slots;
-    s.b = o.b; s.cores = o.cores; if (o.res) for (const r of RESOURCES) s.res[r] = o.res[r] || 0;
+    s.b = o.b; s.cores = o.cores; s.resist = o.r || 0; if (o.res) for (const r of RESOURCES) s.res[r] = o.res[r] || 0;
   });
   for (const t of game.tiles) t.controller = game.states[t.state].controller;
   for (const [id, c] of d.tiles || []) game.tiles[id].controller = c;

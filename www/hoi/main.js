@@ -9,6 +9,8 @@ import { HoiGame } from './engine/game.js';
 import { registerSystems } from './engine/systems.js';
 import { HoiUI } from './ui/ui.js';
 import { loadSave } from './save.js';
+import { apply1939 } from './scenario1939.js';
+import { attachHoiAudio } from './sound.js';
 
 function setLoading(text) { const el = document.getElementById('loading-text'); if (el) el.textContent = text; }
 
@@ -70,6 +72,7 @@ async function boot() {
   map.dprCap = 2;
   registerSystems(game);
   if (save) game.restore(save);
+  else if (params.get('start') === '1939') { setLoading('Advancing the world to August 1939...'); apply1939(game); }
   await preloadFlags(game.nations.filter((n) => n.alive).map(flagCode).filter(Boolean), 1200);
   map.resize();
   map.fitCover();
@@ -77,6 +80,7 @@ async function boot() {
   map.computeLabels();
   const ui = new HoiUI(game, map);
   game.ui = ui;
+  attachHoiAudio(game);
   window.addEventListener('resize', () => map.resize());
   window.addEventListener('orientationchange', () => setTimeout(() => map.resize(), 150));
 

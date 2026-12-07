@@ -33,7 +33,22 @@ files are used. Historical facts (borders, leaders, events) follow real history.
   (tiles of about 10 cells inside each state), resources, factories, victory points, capitals.
 - `hoi/engine/*.js`: politics, economy, production, research, focus/effects, AI; `military.js`
   (divisions, movement, combat, supply, armies, offensives, military AI) and `war.js` (wars,
-  capitulation, peace conference, guarantees, pacts, historical events from `data/events.js`).
+  capitulation, peace conference, guarantees, pacts, military access, lend-lease, volunteers,
+  occupation and resistance, historical events from `data/events.js`).
+- `hoi/engine/navy.js`: about 520 sea zones flood-filled from the ocean (joined across Gibraltar,
+  the Danish and Turkish straits, Suez, Panama, Kiel, Bab-el-Mandeb, Hormuz, Dover and Singapore),
+  fleets commissioned from produced ships, missions (patrol, strike, convoy raiding, port), naval
+  battles every six hours, naval supremacy, convoys and convoy losses (which cut overseas supply),
+  naval invasions (preparation, sailing, landing with an amphibious penalty) and the naval AI.
+- `hoi/engine/air.js`: air regions (k-means over states), wings of up to 100 planes, missions (air
+  superiority, close air support, strategic bombing, naval strike), daily air battles, superiority
+  as a combat modifier, bomb damage to factories and the air AI.
+- `hoi/scenario1939.js`: the 14 August 1939 start, built on the 1936 world: the Anschluss, Munich
+  and the partition of Czechoslovakia, Memel, Albania and Ethiopia to Italy, Franco's Spain,
+  occupied China, factions, guarantees, laws, focuses, technology and grown armies.
+- `hoi/ui/forces.js`: the Navy and Air panels, fleet and wing counters on the map, invasion arrows,
+  superiority rings and the map pick mode for sending fleets and wings.
+- `hoi/sound.js`: the shared audio engine (adaptive score, effects, stingers) wired to this mode.
 - `hoi/ui/*.js`: top bar, bottom tabs, slide-up panels, country select, map input.
 - `hoi/save.js`: IndexedDB saves (slots, autosave, ironman).
 - `hoi/data/*`: countries, borders, resources, laws, advisors, spirits, tech, equipment, focus trees,
@@ -49,4 +64,6 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 
 - [x] Step 1: foundation, main menu, 81 unique focus trees.
 - [x] Step 2: war (divisions, designer, armies and fronts, combat, supply, wars, capitulation, peace, events).
-- [ ] Step 3: sea, air, diplomacy, polish.
+- [x] Step 3: sea (fleets, missions, battles, convoys, naval invasions), air (wings, superiority, CAS,
+  bombing, naval strikes), military access, lend-lease, volunteers, occupation and resistance, the
+  1939 start date, sound, and fixes to step 2 (Spanish Civil War, Japan's landings in China).

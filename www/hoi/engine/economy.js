@@ -55,7 +55,8 @@ export class Economy {
       const n = g.nations[s.controller];
       if (!n || !n.alive) continue;
       const own = s.owner === s.controller;
-      const k = own ? 1 : 0.5;          // occupied states yield half (compliance comes in step 3)
+      // Occupied land yields less, and less again where resistance grows; bombing hurts everyone.
+      const k = (own ? 1 : 0.5 * (1 - (s.resist || 0) * 0.6)) * (1 - (s.bomb || 0));
       n.civ += Math.round(s.civ * k); n.mil += Math.round(s.mil * k); n.dock += Math.round(s.dock * k);
       n.refineries += s.b.refinery || 0;
       const ext = 1 + g.modOf(n, 'resources');

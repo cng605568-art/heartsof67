@@ -23,7 +23,8 @@ export class Wars {
     this.pending = [];       // delayed event actions { at, fn }
     g.declareWar = (a, t, opts) => this.declare(a, t, opts);
     g.endWar = (a, b, why) => this.leaveAll(a, why);
-    g.hasAccess = () => false;
+    g.access = new Set();    // "a:b" means a may move through b's land
+    g.hasAccess = (a, b) => g.access.has(a + ':' + b);
     g.on('tileCaptured', ({ from }) => { const n = g.nations[from]; if (n && n.enemies.size) this.checkSurrender(n); });
   }
 
@@ -63,7 +64,9 @@ export class Wars {
     for (const s of g.nations) if (s.alive && s.subjectOf === t.id) callDef.push(s);
     const ft = g.factionOf?.(t);
     if (ft) for (const id of ft.members) callDef.push(g.nations[id]);
-    for (const gu of this.guarantorsOf(t)) callDef.push(gu);
+    // A guarantee is honoured once: a country already fighting for its life does not drag its
+    // guarantors into every new war.
+    if (!t.enemies.size) for (const gu of this.guarantorsOf(t)) callDef.push(gu);
     // Attackers: our subjects, and our faction if we lead it.
     const callAtt = [];
     for (const s of g.nations) if (s.alive && s.subjectOf === n.id) callAtt.push(s);
@@ -73,6 +76,7 @@ export class Wars {
     for (const x of callDef) if (x && x.alive && x.id !== t.id && !w.att.has(x.id) && !(this.mil.allied(x.id, n.id) && !g.factionOf?.(x))) w.def.add(x.id);
     this.recomputeEnemies();
     this.nameWar(w);
+    for (const key of [...g.access]) { const [a, b] = key.split(':').map(Number); if (g.nations[a].enemies.has(b)) g.access.delete(key); }
     g.tension = Math.min(1, g.tension + (n.major ? 0.08 : 0.04) + (t.major ? 0.04 : 0));
     g.log(`${n.name} declares war on ${t.name}`, 'war', [n.id, t.id]);
     const me = g.player;
@@ -104,7 +108,7 @@ export class Wars {
     (side === 'att' ? w.att : w.def).add(n.id);
     this.recomputeEnemies();
     this.nameWar(w);
-    this.g.log(`${n.name} joins the ${w.name}`, 'war', [n.id]);
+    this.g.log(`${n.name} joins ${/^the /i.test(w.name) ? w.name : `the ${w.name}`}`, 'war', [n.id]);
   }
   // A nation leaves every war it is in (capitulation, annexation).
   leaveAll(n, why) {
@@ -114,7 +118,11 @@ export class Wars {
       if (!w.att.has(n.id) && !w.def.has(n.id)) continue;
       w.att.delete(n.id); w.def.delete(n.id);
       changed = true;
-      if (!w.att.size || !w.def.size) this.endWar(w);
+      if (!w.att.size || !w.def.size) { this.endWar(w); continue; }
+      // A new leader for a side that lost its own.
+      const strongest = (set) => [...set].sort((a, b) => this.g.nations[b].divCount - this.g.nations[a].divCount)[0];
+      if (w.leadA === n.id) w.leadA = strongest(w.att);
+      if (w.leadD === n.id) w.leadD = strongest(w.def);
     }
     if (changed) this.recomputeEnemies();
   }
@@ -287,7 +295,7 @@ export class Wars {
       for (const side of ['att', 'def']) {
         const set = w[side];
         const lead = g.nations[side === 'att' ? w.leadA : w.leadD];
-        if (!lead?.alive) continue;
+        if (!lead?.alive || !set.has(lead.id)) continue;
         const f = g.factionOf?.(lead);
         const add = [];
         if (f && (side === 'def' || f.leader === lead.id)) for (const id of f.members) if (!set.has(id)) add.push(id);
@@ -325,7 +333,43 @@ export class Wars {
     if (!g.wars.some((w) => [...w.att, ...w.def].some((id) => g.nations[id].major))) g.tension = Math.max(0, g.tension - 0.0003);
     g.pacts = g.pacts.filter((p) => p.until > g.hours);
     this.aiDeclare();
+    this.occupation();
+    // Volunteers go home when their war is over.
+    for (const d of [...this.mil.divs.values()]) {
+      if (d.vol === undefined || d.vol < 0) continue;
+      const host = g.nations[d.n], from = g.nations[d.vol];
+      if (host.alive && host.enemies.size) continue;
+      if (!from.alive) { d.vol = -1; continue; }
+      host.divCount--; from.divCount++;
+      d.n = from.id; d.tpl = from.templates[0].id; d.vol = -1; d.army = null; d.goal = -1;
+      const home = this.mil.homeTile(from);
+      if (home >= 0) this.mil.placeDivision(d, home);
+    }
+    if (t.d === 15) this.aiLendLease();
     this.runEvents(t);
+  }
+
+  // Occupied land resists; garrisons keep it down.
+  occupation() {
+    const g = this.g, M = this.mil;
+    for (const s of g.states) {
+      const occ = s.controller !== s.owner && !s.cores.includes(s.controller);
+      if (!occ) { if (s.resist) s.resist = Math.max(0, s.resist - 0.02); continue; }
+      let garrison = 0;
+      for (const id of s.tiles) for (const did of M.tileDivs[id]) if (M.divs.get(did)?.n === s.controller) garrison++;
+      s.resist = Math.max(0, Math.min(0.9, (s.resist || 0) + 0.003 - garrison * 0.0015));
+    }
+  }
+  // Great powers arm their friends at war.
+  aiLendLease() {
+    const g = this.g, M = this.mil;
+    for (const n of g.nations) {
+      if (!n.alive || !n.major || n.id === g.player) continue;
+      const friends = g.nations.filter((t) => t.alive && t.id !== n.id && t.enemies.size && !n.enemies.has(t.id) && (M.allied(n.id, t.id) || t.ideology === n.ideology) && ![...t.enemies].some((e) => M.allied(n.id, e)));
+      if (!friends.length) continue;
+      const t = friends.sort((a, b) => b.divCount - a.divCount)[0];
+      for (const o of this.lendLeaseOptions(n).slice(0, 2)) this.lendLease(n, t, o.type, Math.floor(o.amount / 2));
+    }
   }
 
   justifyCost(n, t) { return 50 + (t.major ? 25 : 0); }
@@ -351,6 +395,73 @@ export class Wars {
     this.g.guarantees.push({ by: n.id, to: t.id });
     this.g.log(`${n.name} guarantees the independence of ${t.name}`, 'diplomacy', [n.id, t.id]);
     return true;
+  }
+
+  // ---- military access, lend-lease, volunteers ----------------------------------------------------
+  accessWouldAccept(n, t) {
+    const M = this.mil;
+    if (M.allied(n.id, t.id) || t.subjectOf === n.id) return true;
+    if (t.enemies.size) return false;
+    for (const e of n.enemies) if (M.allied(t.id, e)) return false;
+    return t.ideology === n.ideology && t.ideology !== 'neutrality';
+  }
+  requestAccess(n, t) {
+    const g = this.g;
+    if (g.hasAccess(n.id, t.id)) return { ok: false, why: 'We already have military access' };
+    if (n.enemies.has(t.id)) return { ok: false, why: 'We are at war' };
+    if (t.id === g.player) {
+      g.emit('popup', { title: `${n.name} asks for military access`, icon: 'army', text: `${n.leader} asks for the right to move troops through ${t.name}.`, options: [{ label: 'Grant access', fn: () => { g.access.add(n.id + ':' + t.id); } }, { label: 'Refuse' }] });
+      return { ok: true, pending: true };
+    }
+    if (!this.accessWouldAccept(n, t)) return { ok: false, why: `${t.short} refuses` };
+    g.access.add(n.id + ':' + t.id);
+    g.log(`${t.name} grants military access to ${n.name}`, 'diplomacy', [n.id, t.id]);
+    return { ok: true };
+  }
+  lendLeaseOptions(n) {
+    const E = this.g.economy;
+    const out = [];
+    for (const [type, chunk] of [['inf', 500], ['art', 24], ['sup', 40], ['at', 24], ['lt', 20], ['mt', 15], ['ftr', 25], ['tac', 15], ['mot', 60]]) {
+      const have = E.stockOf(n, type);
+      if (have >= chunk) out.push({ type, amount: Math.min(have, chunk * Math.max(1, Math.floor(have / (chunk * 4)))) });
+    }
+    return out;
+  }
+  lendLease(n, t, type, amount) {
+    const g = this.g, E = g.economy;
+    if (!t.alive || t.id === n.id || n.enemies.has(t.id)) return 0;
+    const got = E.takeStock(n, type, amount);
+    if (!got) return 0;
+    const v = E.bestVersion(n, type) || type + '1';
+    t.stock[v] = (t.stock[v] || 0) + got;
+    t.lendLeaseIn = (t.lendLeaseIn || 0) + got;
+    if (t.id === g.player) g.emit('toast', `${n.short} sends us ${got} ${type === 'inf' ? 'rifles' : type}`);
+    return got;
+  }
+  canVolunteer(n, t) {
+    if (!t.alive || t.id === n.id) return { ok: false, why: 'Not a valid target' };
+    if (!t.enemies.size) return { ok: false, why: `${t.short} is not at war` };
+    for (const e of t.enemies) if (n.enemies.has(e) || this.mil.allied(n.id, e)) return { ok: false, why: 'We are already part of this war' };
+    if (n.enemies.size) return { ok: false, why: 'We need our troops at home' };
+    const sent = [...this.mil.divs.values()].filter((d) => d.vol === n.id).length;
+    if (sent >= Math.max(2, Math.floor(n.divCount * 0.1))) return { ok: false, why: 'We have sent all the volunteers we can' };
+    return { ok: true };
+  }
+  sendVolunteers(n, t, count = 2) {
+    if (!this.canVolunteer(n, t).ok) return 0;
+    const M = this.mil;
+    const home = M.homeTile(t);
+    if (home < 0) return 0;
+    const pick = M.divsOf(n).filter((d) => d.attack < 0 && !d.invading && !M.battles.has(d.tile)).sort((a, b) => b.str * b.eq - a.str * a.eq).slice(0, count);
+    for (const d of pick) {
+      if (d.army) { const a = n.armies.find((x) => x.id === d.army); if (a) a.divs = a.divs.filter((x) => x !== d.id); d.army = null; }
+      n.divCount--; t.divCount++;
+      d.vol = n.id; d.n = t.id; d.tpl = t.templates[0].id; d.manual = false; d.goal = -1; d.path = null;
+      M.placeDivision(d, home);
+      d.name = `${n.short} Volunteers (${d.name})`;
+    }
+    if (pick.length) this.g.log(`${n.name} sends volunteers to ${t.name}`, 'diplomacy', [n.id, t.id]);
+    return pick.length;
   }
 
   // Military strength of a side: its divisions' fighting power.
@@ -459,7 +570,7 @@ export class Wars {
       ideology: (tag) => N(tag)?.ideology,
       atWar: (a, b) => !!(N(a)?.alive && N(b)?.alive && N(a).enemies.has(N(b).id)),
       atWarAny: (a) => !!N(a)?.enemies.size,
-      inFaction: (a, b) => { const fa = g.factionOf?.(N(a)); return !!fa && fa === g.factionOf?.(N(b)); },
+      inFaction: (a, b) => { const x = N(a); if (!x) return false; const fa = g.factionOf?.(x); if (b === undefined) return !!fa; const y = N(b); return !!fa && !!y && fa === g.factionOf?.(y); },
       surrender: (tag) => N(tag)?.surrender || 0,
       hasFlag: (tag, f) => !!N(tag)?.flags.has(f),
       flag: (tag, f) => N(tag)?.flags.add(f),
@@ -473,6 +584,7 @@ export class Wars {
       joinFaction: (a, b) => { const x = N(a), y = N(b); if (!x?.alive || !y?.alive) return; const f = g.factionOf?.(y); if (f && !g.factionOf?.(x)) g.joinFaction(x, f); },
       tension: (v) => { g.tension = Math.max(0, Math.min(1, g.tension + v)); },
       spirit: (tag, id, def) => { const n = N(tag); if (n?.alive) g.addSpirit(n, id, def); },
+      volunteers: (a, b, c) => { const x = N(a), y = N(b); if (x?.alive && y?.alive && x.id !== g.player) self.sendVolunteers(x, y, c); },
       equipment: (tag, items) => { const n = N(tag); if (!n?.alive) return; for (const [type, c] of Object.entries(items)) { const v = g.economy.bestVersion(n, type) || type + '1'; n.stock[v] = (n.stock[v] || 0) + c; } },
       annex: (a, b) => { if (N(a)?.alive && N(b)?.alive) { self.leaveAll(N(b)); g.annex(N(a), N(b)); } },
       later: (days, fn) => self.pending.push({ at: g.hours + days * 24, fn }),
@@ -519,7 +631,7 @@ export class Wars {
     return {
       seq: this.seq, fired: [...this.fired],
       wars: g.wars.map((w) => ({ ...w, att: [...w.att], def: [...w.def], out: [...(w.out || [])] })),
-      guarantees: g.guarantees, pacts: g.pacts,
+      guarantees: g.guarantees, pacts: g.pacts, access: [...g.access],
       justify: g.nations.filter((n) => n.justify).map((n) => [n.id, n.justify]),
     };
   }
@@ -530,6 +642,7 @@ export class Wars {
     g.wars = (o.wars || []).map((w) => ({ ...w, att: new Set(w.att), def: new Set(w.def), out: new Set(w.out || []) }));
     g.guarantees = o.guarantees || [];
     g.pacts = o.pacts || [];
+    g.access = new Set(o.access || []);
     for (const [id, j] of o.justify || []) g.nations[id].justify = j;
     this.recomputeEnemies();
   }
