@@ -519,6 +519,16 @@ function evaluateWars(game) {
     war.exA = exhaustion(game, na, war, 'a');
     war.exB = exhaustion(game, nb, war, 'b');
     const age = game.day - war.start;
+    if (RULES.fightToTheDeath) {
+      // Fight to the death: no peace, no surrender, no puppeting. A war ends only when one side
+      // has lost its last cell. The one exception is a war that cannot be fought at all: the two
+      // no longer share a border and nobody has taken land for two years (an ally on the other
+      // side of the world, an island nobody lands on), which quietly lapses.
+      if (age > 720 && game.day - war.lastCapture > 720 && !na.neighbors.has(nb.id) && !nb.neighbors.has(na.id)) {
+        endWar(game, war, 'white', true);
+      }
+      continue;
+    }
     if (age < 20) continue;
     const idle = game.day - war.lastCapture;
     let kind = null;
@@ -801,7 +811,7 @@ export function liberate(game, parent, territoryId, opts = {}) {
   declareWar(game, t.id, parent.id, 'revolt');
   if (t.capital >= 0) game.fx?.ring((t.capital % GRID_W) + 0.5, ((t.capital / GRID_W) | 0) + 0.5, { color: [232, 96, 72], radius: 14, life: 1.6 });
   game.requestRepaint();
-  game.labelsDirty = 999;
+  game.labelsDirty = 999; game.labelsAll = true;
   return true;
 }
 
@@ -924,7 +934,7 @@ export function civilWar(game, n, opts = {}) {
   if (!opts.quiet) log(game, `Civil war in ${n.name}! The ${r.name} rises against the government`, 'revolt', [r.id, n.id]);
   declareWar(game, r.id, n.id, 'revolt');
   game.fx?.ring(rx + 0.5, ry + 0.5, { color: [232, 96, 72], radius: 16, life: 1.6 });
-  game.labelsDirty = 999;
+  game.labelsDirty = 999; game.labelsAll = true;
   return r;
 }
 
@@ -1006,7 +1016,7 @@ function processCapitalFall(game, loserId, winnerId) {
   const cx = L.capital >= 0 ? (L.capital % GRID_W) + 0.5 : 0, cy = L.capital >= 0 ? ((L.capital / GRID_W) | 0) + 0.5 : 0;
   game.fx?.ring(cx, cy, { color: [236, 196, 96], radius: 18, life: 1.8 });
   game.emit('capitalCaptured', { loser: L, winner: W });
-  if (L.cells <= 30 || W.cells > L.cells * 5) {
+  if (!RULES.fightToTheDeath && (L.cells <= 30 || W.cells > L.cells * 5)) {
     log(game, `${W.name} takes ${capName} and annexes ${L.name}`, 'annex', [W.id, L.id]);
     annexAll(game, L, W);
     return;
@@ -1050,7 +1060,7 @@ function killNation(game, id, killerId) {
   n.overlord = -1; n.puppetSince = -1;
   if (!n.annexLogged) log(game, killer ? `${n.name} has been conquered by ${killer.name}` : `${n.name} has ceased to exist`, 'annex', killer ? [killer.id, id] : [id]);
   game.emit('nationDied', { nation: n, killer });
-  game.labelsDirty = 999;
+  game.labelsDirty = 999; game.labelsAll = true;
 }
 
 export function processPending(game) {
@@ -1122,7 +1132,7 @@ export function spawnNation(game, cell, opts = {}) {
     if (pn.alive) { declareWar(game, n.id, p, 'silent'); ensureCapital(game, pn); }
   }
   game.fx?.ring(cx + 0.5, cy + 0.5, { color: [245, 240, 225], radius: radius * 2.5, life: 1.4 });
-  game.labelsDirty = 999;
+  game.labelsDirty = 999; game.labelsAll = true;
   return n;
 }
 
@@ -1209,6 +1219,6 @@ export function deleteNation(game, id) {
   processPending(game);
   if (n.alive) { for (const m of game.nations) if (m.overlord === id) m.overlord = -1; }
   game.requestRepaint();
-  game.labelsDirty = 999;
+  game.labelsDirty = 999; game.labelsAll = true;
   return true;
 }

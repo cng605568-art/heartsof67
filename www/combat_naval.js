@@ -333,15 +333,18 @@ class NavalSystem {
     }
     this.coastWater = coastWater;
     this.coastList = Int32Array.from(list);
+    // The coast cells on a real sea (bigCoast) never change, so they are listed once; nation
+    // lookups then only compare owners.
+    this.seaCoast = this.coastList.filter((c) => this.bigCoast(c));
   }
 
   compOfCoast(c) { const w = this.coastWater[c]; return w >= 0 ? this.comp[w] : -1; }
   bigCoast(c) { const w = this.coastWater[c]; return w >= 0 && this.compSize[this.comp[w]] >= MIN_COMP; }
 
+  // Coast cells of a nation on a real sea.
   coastOf(id) {
-    const out = [];
-    const { owner } = this.game;
-    for (const c of this.coastList) if (owner[c] === id && this.bigCoast(c)) out.push(c);
+    const out = [], { owner } = this.game, sea = this.seaCoast;
+    for (let k = 0; k < sea.length; k++) { const c = sea[k]; if (owner[c] === id) out.push(c); }
     return out;
   }
 
@@ -415,9 +418,9 @@ class NavalSystem {
   setupInitial() {
     const g = this.game;
     const byOwner = new Map();
-    for (const c of this.coastList) {
+    for (const c of this.seaCoast) {
       const o = g.owner[c];
-      if (o >= NATION_LIMIT || !this.bigCoast(c)) continue;
+      if (o >= NATION_LIMIT) continue;
       if (!byOwner.has(o)) byOwner.set(o, []);
       byOwner.get(o).push(c);
     }
@@ -452,8 +455,8 @@ class NavalSystem {
     const [tx, ty] = cellXY(target);
     const { owner } = this.game;
     let best = -1, bd = Infinity;
-    for (const c of this.coastList) {
-      if (owner[c] !== id || this.compOfCoast(c) !== comp || !this.bigCoast(c)) continue;
+    for (const c of this.seaCoast) {
+      if (owner[c] !== id || this.compOfCoast(c) !== comp) continue;
       const [x, y] = cellXY(c);
       const d = wrapDist(x, y, tx, ty);
       if (d < bd) { bd = d; best = c; }
@@ -545,7 +548,7 @@ class NavalSystem {
     const maxPorts = Math.max(1, Math.min(5, 1 + Math.floor(coast.length / 70)));
     if (myPorts.length < maxPorts && coast.length && n.gold >= COST.port * (myPorts.length ? 1.6 : 1)) {
       const c = this.pickPortSite(n, coast, myPorts);
-      if (c >= 0) {
+      if (c >= 0 && g.owner[c] === n.id) {
         n.gold -= COST.port;
         const p = this.addPort(n.id, c);
         myPorts.push(p);
@@ -615,7 +618,7 @@ class NavalSystem {
     const myPorts = this.portsOf(n.id);
     const comps = new Set(myPorts.map((p) => p.comp));
     const cand = [];
-    for (const c of this.coastList) if (g.owner[c] === E.id && this.bigCoast(c) && comps.has(this.compOfCoast(c))) cand.push(c);
+    for (const c of this.seaCoast) if (g.owner[c] === E.id && comps.has(this.compOfCoast(c))) cand.push(c);
     if (!cand.length) return -1;
     const [ex, ey] = E.capital >= 0 ? cellXY(E.capital) : cellXY(cand[0]);
     let best = -1, bs = Infinity;

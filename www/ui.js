@@ -643,7 +643,7 @@ export class UI {
       const v = e.target.value.trim().slice(0, 40);
       if (!n || !v) return;
       n.name = v; n.short = v;
-      g.labelsDirty = 999;
+      g.labelsDirty = 999; g.labelsAll = true;
       this.renderInspector(true);
     });
     this.$('ed-strength').addEventListener('input', (e) => {
@@ -844,7 +844,9 @@ export class UI {
     if (!this.setRows) return;
     for (const [key, row] of this.setRows) {
       const it = settingInfo(key), v = WORLD_SETTINGS[key];
-      const off = it.requires ? !WORLD_SETTINGS[it.requires] : false;
+      // requires: 'key' greys the row out while that rule is off; '!key' while it is on.
+      const off = !it.requires ? false
+        : it.requires[0] === '!' ? !!WORLD_SETTINGS[it.requires.slice(1)] : !WORLD_SETTINGS[it.requires];
       row.classList.toggle('disabled', off);
       if (it.type === 'toggle') {
         const sw = row.querySelector('.switch');
@@ -977,18 +979,34 @@ export class UI {
     this.historyDirty = false;
   }
 
+  // History entries can arrive dozens per frame at 8x with many wars, so the page is touched at
+  // most once per frame: new entries are queued here and written out in flushLog().
   onLog(e) {
-    const drawerOpen = this.$('drawer').classList.contains('open');
-    if (drawerOpen && this.tab === 'history') {
-      const list = this.$('history-list');
-      list.insertBefore(this.makeHistoryItem(e), list.firstChild);
-      while (list.children.length > 160) list.lastChild.remove();
-    } else this.historyDirty = true;
-    if (TICKER_TYPES.has(e.type)) {
+    (this.logQueue || (this.logQueue = [])).push(e);
+    if (TICKER_TYPES.has(e.type)) this.tickerNext = e;
+  }
+
+  flushLog(now) {
+    const q = this.logQueue;
+    if (q && q.length) {
+      const drawerOpen = this.$('drawer').classList.contains('open');
+      if (drawerOpen && this.tab === 'history') {
+        const list = this.$('history-list');
+        const frag = document.createDocumentFragment();
+        for (let k = q.length - 1, n = 0; k >= 0 && n < 160; k--, n++) frag.appendChild(this.makeHistoryItem(q[k]));
+        list.insertBefore(frag, list.firstChild);
+        while (list.children.length > 160) list.lastChild.remove();
+      } else this.historyDirty = true;
+      q.length = 0;
+    }
+    // The headline ticker changes at most every 0.6 s so each line can actually be read.
+    if (this.tickerNext && now - (this.tickerAt || -1e9) > 600) {
       const t = this.$('ticker');
-      t.innerHTML = this.entryHTML(e);
+      t.innerHTML = this.entryHTML(this.tickerNext);
       t.classList.add('show');
       this.tickerTimer = 4.5;
+      this.tickerNext = null;
+      this.tickerAt = now;
     }
   }
 
@@ -1030,6 +1048,7 @@ export class UI {
       const k = Math.exp(-dt * 4.2);
       this.vel[0] *= k; this.vel[1] *= k;
     }
+    this.flushLog(now);
     if (this.tickerTimer > 0) { this.tickerTimer -= dt; if (this.tickerTimer <= 0) this.$('ticker').classList.remove('show'); }
     if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) this.$('toast').classList.remove('show'); }
     this.hudTimer -= dt;

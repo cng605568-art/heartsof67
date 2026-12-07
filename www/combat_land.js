@@ -27,7 +27,7 @@
 // terrain modifiers off (uniform ground, no plains sweeps), supplyEncirclements turns the
 // supply system off.
 
-import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, NO_PROVINCE, TERRAIN } from './map.js';
+import { GRID_W, GRID_H, GRID_N, WATER, ICE, NATION_LIMIT, NO_PROVINCE, TERRAIN } from './map.js';
 import { getWar, isAllied, log } from './nations.js';
 import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 
@@ -66,6 +66,7 @@ const SMOOTH_MAX = 6000;
 const FRESH_DAYS = 12;             // newly captured cells are not smoothed away for this long
 const FLAT = { def: 1.2, move: 0.72 };  // uniform ground used when terrain impact is off
 const SUPPLY_EVERY = 8;            // sim days between encirclement checks
+const SUPPLY_MIN_MS = 400;         // and at least this long in real time (high game speeds), unless overdue
 const STARVE_DAYS = 45;            // an encircled pocket surrenders after this long
 const STARVE_DEF = 0.6;            // defence of starving cut-off troops
 const POCKET_MAX_SHARE = 0.5;      // bigger pieces are a split front, not a pocket
@@ -123,7 +124,15 @@ export class LandCombat {
     for (let i = 0; i < GRID_N; i++) this.refresh(i);
     // supply / encirclement state
     this.supplyTimer = SUPPLY_EVERY;
-    this.parent = new Int32Array(GRID_N);
+    this.supplyAt = -1e9;
+    this.parent = new Int32Array(GRID_N).fill(-1);
+    // Every cell a nation can hold (not sea, not polar ice), ascending. The supply check walks
+    // only these instead of the whole map.
+    {
+      const own = game.owner, land = [];
+      for (let i = 0; i < GRID_N; i++) if (own[i] !== WATER && own[i] !== ICE) land.push(i);
+      this.landIdx = Int32Array.from(land);
+    }
     this.cSize = new Int32Array(GRID_N);
     this.cFlags = new Uint8Array(GRID_N);
     this.cFoe = new Int32Array(GRID_N);
@@ -291,8 +300,9 @@ export class LandCombat {
     }
     this.smooth(days * Math.max(1, RULES.combatSpeed));
     this.supplyTimer -= days;
-    if (this.supplyTimer <= 0) {
+    if (this.supplyTimer <= 0 && (now - this.supplyAt >= SUPPLY_MIN_MS || this.supplyTimer <= -SUPPLY_EVERY)) {
       this.supplyTimer = SUPPLY_EVERY;
+      this.supplyAt = now;
       if (RULES.supplyEncirclements) this.updateSupply();
     }
   }
@@ -393,24 +403,24 @@ export class LandCombat {
     const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
     // Connected pieces (4-neighbour) of every nation that is at war.
     let any = false;
-    for (let y = 0; y < GRID_H; y++) {
-      for (let x = 0; x < GRID_W; x++) {
-        const i = y * GRID_W + x, o = own[i];
-        if (o >= NATION_LIMIT || nations[o].enemies.size === 0) { par[i] = -1; continue; }
-        any = true;
-        const l = x > 0 && own[i - 1] === o, u = y > 0 && own[i - GRID_W] === o;
-        if (l && u) {
-          const a = find(i - 1), b = find(i - GRID_W), r = a < b ? a : b;
-          par[a] = r; par[b] = r; par[i] = r;
-        } else if (l) par[i] = find(i - 1);
-        else if (u) par[i] = find(i - GRID_W);
-        else par[i] = i;
-      }
+    const land = this.landIdx, nLand = land.length;
+    for (let k = 0; k < nLand; k++) {
+      const i = land[k], o = own[i];
+      if (o >= NATION_LIMIT || nations[o].enemies.size === 0) { par[i] = -1; continue; }
+      any = true;
+      const l = i % GRID_W > 0 && own[i - 1] === o, u = i >= GRID_W && own[i - GRID_W] === o;
+      if (l && u) {
+        const a = find(i - 1), b = find(i - GRID_W), r = a < b ? a : b;
+        par[a] = r; par[b] = r; par[i] = r;
+      } else if (l) par[i] = find(i - 1);
+      else if (u) par[i] = find(i - GRID_W);
+      else par[i] = i;
     }
     if (!any) { if (this.cutCells.length) this.clearSupply(); return; }
     // Piece size and flags: 1 holds the capital, 2 coastal, 4 touches an ally, 8 touches an enemy.
     const roots = [];
-    for (let i = 0; i < GRID_N; i++) {
+    for (let k = 0; k < nLand; k++) {
+      const i = land[k];
       if (par[i] < 0) continue;
       const r = find(i);
       if (r === i) { size[r] = 0; flags[r] = 0; foe[r] = -1; roots.push(r); }
@@ -458,7 +468,8 @@ export class LandCombat {
       }
     }
     if (cut.size) {
-      for (let i = 0; i < GRID_N; i++) {
+      for (let k = 0; k < nLand; k++) {
+        const i = land[k];
         if (par[i] < 0) continue;
         const list = cut.get(find(i));
         if (list) list.push(i);

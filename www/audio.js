@@ -41,6 +41,13 @@ const SFX = {
   war: [7, 0.55], peace: [5, 0.5], alliance: [5, 0.5], capital: [3, 0.65], death: [3, 0.6], revolt: [5, 0.5],
   click: [0.05, 0.22], select: [0.08, 0.3], open: [0.15, 0.25], close: [0.15, 0.22],
 };
+// Voice budget. Every effect, distant gunshot and crackle counts as a voice until its sound has
+// died away; when the budget is full, routine sounds are skipped instead of piling up. At high
+// game speeds events arrive many times faster, so the gaps between repeats of a sound widen with
+// the speed. This keeps the audio thread light enough that it never crackles or drops out.
+const VOICE_MAX = 14;
+const VOICE_DUR = { bomb: 1.6, cannon: 0.7, flak: 0.6, dogfight: 1.3, landing: 2.3, fireStart: 1.8, nukeLaunch: 6, nuke: 8 };
+const PRIORITY = new Set(['nuke', 'nukeLaunch', 'war', 'peace', 'alliance', 'capital', 'death', 'revolt', 'click', 'select', 'open', 'close']);
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -66,7 +73,7 @@ export class AudioEngine {
     this.ctx = null;
     this.ready = false;
     this.lastPlay = new Map();
-    this.recent = [];
+    this.voices = [];               // end times (audio clock) of the effect voices still sounding
     this.intensity = 0;
     this.viewCaptures = 0;
     this.combat = 0;
@@ -108,7 +115,9 @@ export class AudioEngine {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) { this.removeWake(); return; }
     try {
-      this.ctx = new AC({ latencyHint: 'balanced' });
+      // 'playback' asks for the largest audio buffer: a little more latency (fine for a strategy
+      // game), far fewer dropouts when the phone is busy simulating at high speed.
+      this.ctx = new AC({ latencyHint: 'playback' });
     } catch (_) {
       this.removeWake();
       return;
@@ -134,7 +143,11 @@ export class AudioEngine {
     this.master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
-    this.master.connect(comp).connect(ctx.destination);
+    // A fast limiter after the compressor catches peaks when many sounds land at once, so the
+    // output never clips (clipping is heard as crackle).
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
+    this.master.connect(comp).connect(lim).connect(ctx.destination);
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0;
     this.sfxBus = ctx.createGain(); this.sfxBus.gain.value = 0;
     // Music voices feed a dry path and a reverb send, each with its own duck (nuclear strikes)
@@ -146,7 +159,7 @@ export class AudioEngine {
     this.musicBus.connect(this.master);
     this.sfxBus.connect(this.master);
     this.verb = ctx.createConvolver();
-    this.verb.buffer = this.impulse(3.4, 2.6);
+    this.verb.buffer = this.impulse(2.4, 2.4);
     const verbOut = ctx.createGain(); verbOut.gain.value = 0.9;
     this.verb.connect(verbOut).connect(this.master);
     this.duckWet.connect(this.musicWet).connect(this.verb);
@@ -582,13 +595,14 @@ export class AudioEngine {
     const spec = SFX[name];
     if (!spec) return;
     const now = this.ctx.currentTime;
-    if (now - (this.lastPlay.get(name) || -9) < spec[0]) return;
-    this.recent = this.recent.filter((x) => x > now - 0.25);
-    if (this.recent.length >= 6 && !['nuke', 'nukeLaunch', 'war', 'capital', 'death'].includes(name)) return;
+    const vip = PRIORITY.has(name);
+    const gap = vip ? spec[0] : spec[0] * (1 + 0.45 * (this.speedFactor() - 1));
+    if (now - (this.lastPlay.get(name) || -9) < gap) return;
+    if (!vip && this.liveVoices(now) >= VOICE_MAX) return;
     const pl = o.x === undefined ? { pan: 0, level: 1 } : this.placement({ ...o, global: name === 'nuke' || name === 'nukeLaunch' });
     if (!pl || pl.level < 0.04) return;
     this.lastPlay.set(name, now);
-    this.recent.push(now);
+    this.voices.push(now + (VOICE_DUR[name] || 1.5));
     const out = this.ctx.createGain();
     out.gain.value = spec[1] * pl.level * (o.size ? clamp(0.6 + o.size * 0.25, 0.6, 1.4) : 1);
     if (this.ctx.createStereoPanner && pl.pan) {
@@ -598,6 +612,20 @@ export class AudioEngine {
     } else out.connect(this.sfxBus);
     const t = now + 0.01;
     this[`sfx_${name}`]?.(t, out, o);
+  }
+
+  // Effect voices still sounding at audio time `now` (ended ones are dropped in place).
+  liveVoices(now) {
+    const v = this.voices;
+    let k = 0;
+    for (let i = 0; i < v.length; i++) if (v[i] > now) v[k++] = v[i];
+    v.length = k;
+    return k;
+  }
+
+  speedFactor() {
+    const g = this.game;
+    return g.paused ? 1 : Math.max(1, g.speed || 1);
   }
 
   boomCore(t, out, size, low = 1) {
@@ -887,7 +915,10 @@ export class AudioEngine {
     this.fight = fight;
     this.battleGain.gain.setTargetAtTime(0.32 * fight * zoom, t, 0.6);
     // Distant artillery and rifle fire while fighting is on screen.
-    if (fight > 0.05 && Math.random() < fight * 0.22) this.distantGun(t + Math.random() * 0.05, fight * zoom);
+    if (fight > 0.05 && Math.random() < fight * 0.22 && this.liveVoices(t) < VOICE_MAX - 4) {
+      this.voices.push(t + 0.9);
+      this.distantGun(t + Math.random() * 0.05, fight * zoom);
+    }
     let heat = 0;
     if (g.cities && this.view) {
       const v = this.view;
@@ -898,7 +929,10 @@ export class AudioEngine {
     }
     const fire = clamp(heat * 0.5, 0, 1) * clamp(0.2 + scale * 0.09, 0.2, 1);
     this.fireGain.gain.setTargetAtTime(0.14 * fire, t, 0.5);
-    if (fire > 0.05 && Math.random() < fire * 0.3) this.crackle(t, fire);
+    if (fire > 0.05 && Math.random() < fire * 0.3 && this.liveVoices(t) < VOICE_MAX - 6) {
+      this.voices.push(t + 0.15);
+      this.crackle(t, fire);
+    }
     this.windGain.gain.setTargetAtTime(0.05 + 0.03 * clamp(scale / 6, 0, 1), t, 2);
 
   }

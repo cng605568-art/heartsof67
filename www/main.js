@@ -96,7 +96,8 @@ function createGame(world, seed) {
     wars: new Map(), truces: new Map(), history: [],
     day: 0, speed: 1, paused: true, seed, rng: mulberry32(seed),
     pendingCapital: [], pendingDeath: [], scriptedTransfer: false,
-    warEvalTimer: 4, labelsDirty: 999,
+    warEvalTimer: 4, labelsDirty: 999, labelsAll: true,
+    labelNation: new Uint32Array(NATION_LIMIT),  // cells each nation gained or lost since its last label
     systems: [], map: null, fx: null, land: null, ui: null,
   };
 
@@ -144,6 +145,8 @@ function createGame(world, seed) {
     game.map.onCellChanged(i, old, nid);
     if (nid < NATION_LIMIT && old < NATION_LIMIT) game.map.flashCapture(i);
     game.labelsDirty++;
+    if (old < NATION_LIMIT) game.labelNation[old]++;
+    if (nid < NATION_LIMIT) game.labelNation[nid]++;
   };
 
   // Cells held per nation in every province (kept up to date by setOwner).
@@ -297,6 +300,7 @@ async function boot() {
 
   let last = performance.now();
   let lastLabels = 0;
+  let lastFullLabels = 0;
   let lastPowerPaint = 0;
   // Adaptive render scale: if a phone cannot hold ~50 FPS at full pixel density, step the
   // canvas resolution down (never below 1.25x) instead of dropping frames.
@@ -329,8 +333,13 @@ async function boot() {
     for (const s of game.systems) s.update?.(game, days, dt);
     game.fx.update(dt, days);
     if (game.labelsDirty > 0 && now - lastLabels > (game.labelsDirty > 400 ? 350 : 1300)) {
-      game.map.computeLabels();
+      // Only nations whose land changed are relabelled; a full pass after renames, revolts and
+      // the like (labelsAll), and every few seconds as a safety net.
+      const full = game.labelsAll || now - lastFullLabels > 8000;
+      game.map.computeLabels(full);
+      if (full) lastFullLabels = now;
       game.labelsDirty = 0;
+      game.labelsAll = false;
       lastLabels = now;
     }
     if ((game.map.mode === 'power' || game.map.mode === 'resources') && now - lastPowerPaint > 1500) { game.map.needsRepaint = true; lastPowerPaint = now; }

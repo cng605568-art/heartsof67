@@ -87,7 +87,7 @@ manpower every day until the fire is out, and leaves scorched ground. Nuclear st
 blast ablaze. The top bar and the country editor show how many of a country's cities are burning, and the
 God-Mode bombing raid can target any city.
 
-**Smooth vector fronts (this version adds):** invasions no longer look like pixels catching pixels.
+**Smooth vector fronts:** invasions no longer look like pixels catching pixels.
 Every cell of the map now carries a continuous control value (0 to 1) instead of only an owner. A won
 battle starts a push that drifts forward into enemy land and raises the attacker's control in a circle around
 it with distance falloff, `control += (1 - dist / radius) * rate * noise(x, y) * days`, where a fixed noise
@@ -102,6 +102,24 @@ same smooth pipeline. Annexations no longer snap either: a country that surrende
 over to the winner in a wave that rolls out from the front across about 12 game days. Invasions are also about 2.5x faster than the previous version (a big front moves
 visibly within seconds at 2x) while small countries still hold out for weeks. Phones without WebGL 2 fall
 back to the old renderer automatically.
+
+**Fight to the death (this version adds):** wars no longer end in peace treaties, white peace, stalemates,
+capitulation or puppet states. A war goes on until one side has lost its last cell; a fallen capital moves
+the government and collapses the region around it, but the rest of the country still has to be taken. The
+only war that ends early is one that cannot be fought: when the two countries share no border and nobody
+has taken land for two years (an ally on the far side of the world, an island nobody lands on), it quietly
+lapses. **World Settings → Fight to the death** (on by default) switches back to treaties, surrender and
+puppets.
+
+**Smoother at high speed:** the simulation does much less work per frame at 4x and 8x. Country labels
+are re-fitted only for countries whose land has changed noticeably, inside each country's own bounding box
+(about 5x cheaper); the encirclement check walks only land cells and runs at most a few times a second;
+naval coastline lookups use a precomputed list of sea coasts; war borders on the map are refreshed by
+patching one bit instead of recomputing every border cell; and the history log and headline ticker touch
+the page at most once per frame. Sound no longer crackles at high speed: effects share a budget of
+voices (extra sounds are skipped instead of piling up), repeats of the same sound are spaced out as the game
+speeds up, the audio engine asks the phone for its largest buffer, the reverb is lighter and a limiter
+stops the mix from clipping.
 
 ## Get the APK
 

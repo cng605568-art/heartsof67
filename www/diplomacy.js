@@ -128,7 +128,7 @@ class Diplomacy {
 
   onCapital(L, Wn) {
     const g = this.game;
-    if (!RULES.allowPuppetStates) return undefined;
+    if (!RULES.allowPuppetStates || RULES.fightToTheDeath) return undefined;
     if (L.overlord >= 0 || Wn.overlord >= 0 || L.cells < 14) return undefined;
     if (this.puppetsOf(Wn.id).length >= MAX_PUPPETS) return undefined;
     const ratio = Wn.cells / Math.max(1, L.cells);

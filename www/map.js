@@ -1363,50 +1363,87 @@ export class MapRenderer {
   }
 
   // Distance transform + per-nation principal axis to fit rotated labels inside territories.
-  computeLabels() {
+  // A nation is relabelled once about 2% of its land has changed hands since its last label
+  // (game.labelNation counts the changes, see setOwner in main.js): a big empire losing a few
+  // border cells keeps its label. A label depends only on the nation's own cells, so the chamfer
+  // distance transform runs inside that nation's bounding box. full = relabel everyone.
+  computeLabels(full = true) {
     const g = this.game;
-    const { owner } = g;
+    const { owner, nations } = g;
     const dist = this.dist;
     const W = GRID_W, H = GRID_H;
-    for (let i = 0; i < GRID_N; i++) {
-      const o = owner[i];
-      if (o >= NATION_LIMIT) { dist[i] = 0; continue; }
-      const x = i % W;
-      const border = x === 0 || x === W - 1 || i < W || i >= GRID_N - W ||
-        owner[i - 1] !== o || owner[i + 1] !== o || owner[i - W] !== o || owner[i + W] !== o;
-      dist[i] = border ? 2 : 60000;
+    const marks = g.labelNation;
+    const nN = nations.length;
+    const todo = [];
+    const want = new Uint8Array(nN);
+    for (const n of nations) {
+      const ch = marks ? marks[n.id] : 1;
+      const changed = full || !marks || (ch > 0 && (!n.label || !n.alive || ch >= Math.max(2, n.cells * 0.02)));
+      if (!changed) continue;
+      if (marks) marks[n.id] = 0;
+      if (!n.alive || n.cells <= 0) { n.label = null; continue; }
+      want[n.id] = 1;
+      todo.push(n.id);
     }
-    for (let y = 1; y < H; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        const i = y * W + x;
-        let d = dist[i];
-        if (d <= 2) continue;
-        const a = dist[i - 1] + 2, b = dist[i - W] + 2, c = dist[i - W - 1] + 3, e = dist[i - W + 1] + 3;
-        if (a < d) d = a; if (b < d) d = b; if (c < d) d = c; if (e < d) d = e;
-        dist[i] = d;
+    if (!todo.length) return;
+    const bx0 = new Int32Array(nN).fill(W), by0 = new Int32Array(nN).fill(H);
+    const bx1 = new Int32Array(nN).fill(-1), by1 = new Int32Array(nN).fill(-1);
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i++) {
+        const o = owner[i];
+        if (o >= NATION_LIMIT || !want[o]) continue;
+        if (x < bx0[o]) bx0[o] = x;
+        if (x > bx1[o]) bx1[o] = x;
+        if (y < by0[o]) by0[o] = y;
+        by1[o] = y;
       }
     }
-    for (let y = H - 2; y >= 0; y--) {
-      for (let x = W - 2; x >= 1; x--) {
-        const i = y * W + x;
-        let d = dist[i];
-        if (d <= 2) continue;
-        const a = dist[i + 1] + 2, b = dist[i + W] + 2, c = dist[i + W + 1] + 3, e = dist[i + W - 1] + 3;
-        if (a < d) d = a; if (b < d) d = b; if (c < d) d = c; if (e < d) d = e;
-        dist[i] = d;
-      }
-    }
-    const nN = g.nations.length;
     const bestD = new Int32Array(nN).fill(-1);
     const bestI = new Int32Array(nN).fill(-1);
-    for (let i = 0; i < GRID_N; i++) {
-      const o = owner[i];
-      if (o < NATION_LIMIT && dist[i] > bestD[o]) { bestD[o] = dist[i]; bestI[o] = i; }
+    // A neighbour outside the nation counts as distance 0 (water) or 2 (another nation's border).
+    const outer = (j) => (owner[j] >= NATION_LIMIT ? 0 : 2);
+    for (const id of todo) {
+      const x0 = bx0[id], x1 = bx1[id], y0 = by0[id], y1 = by1[id];
+      if (x1 < 0) { nations[id].label = null; continue; }
+      for (let y = y0; y <= y1; y++) {
+        const row = y * W;
+        for (let x = x0; x <= x1; x++) {
+          const i = row + x;
+          if (owner[i] !== id) continue;
+          if (x === 0 || x === W - 1 || y === 0 || y === H - 1 ||
+              owner[i - 1] !== id || owner[i + 1] !== id || owner[i - W] !== id || owner[i + W] !== id) { dist[i] = 2; continue; }
+          let d = dist[i - 1] + 2, t = dist[i - W] + 2;
+          if (t < d) d = t;
+          const ul = i - W - 1, ur = i - W + 1;
+          t = (owner[ul] === id ? dist[ul] : outer(ul)) + 3; if (t < d) d = t;
+          t = (owner[ur] === id ? dist[ur] : outer(ur)) + 3; if (t < d) d = t;
+          dist[i] = d;
+        }
+      }
+      let bd = -1, bi = -1;
+      for (let y = y1; y >= y0; y--) {
+        const row = y * W;
+        for (let x = x1; x >= x0; x--) {
+          const i = row + x;
+          if (owner[i] !== id) continue;
+          let d = dist[i];
+          if (d > 2) {
+            let t = dist[i + 1] + 2; if (t < d) d = t;
+            t = dist[i + W] + 2; if (t < d) d = t;
+            const dr = i + W + 1, dl = i + W - 1;
+            t = (owner[dr] === id ? dist[dr] : outer(dr)) + 3; if (t < d) d = t;
+            t = (owner[dl] === id ? dist[dl] : outer(dl)) + 3; if (t < d) d = t;
+            dist[i] = d;
+          }
+          if (d >= bd) { bd = d; bi = i; }
+        }
+      }
+      bestD[id] = bd; bestI[id] = bi;
     }
     const q = this.queue, st = this.stamp;
-    for (const n of g.nations) {
-      if (!n.alive || bestI[n.id] < 0) { n.label = null; continue; }
-      const id = n.id;
+    for (const id of todo) {
+      const n = nations[id];
+      if (bestI[id] < 0) { n.label = null; continue; }
       this.epoch++;
       if (this.epoch > 0xfffffff0) { st.fill(0); this.epoch = 1; }
       const ep = this.epoch;

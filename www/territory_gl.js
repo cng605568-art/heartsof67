@@ -334,10 +334,8 @@ export class TerritoryGL {
     const x = i % GRID_W, y = (i / GRID_W) | 0;
     const L = this.tmpL, W = this.tmpW;
     let n = 0;
-    const add = (lab, wt) => {
-      for (let m = 0; m < n; m++) if (L[m] === lab) { W[m] += wt; return; }
-      L[n] = lab; W[n] = wt; n++;
-    };
+    // Weighted labels of the 3x3 neighbourhood (inlined accumulation: this runs for every cell
+    // near a change, many hundreds of times a frame at high speed).
     for (let dy = -1; dy <= 1; dy++) {
       const yy = y + dy;
       if (yy < 0 || yy >= GRID_H) continue;
@@ -349,7 +347,17 @@ export class TerritoryGL {
         if (oj === WATER) continue;
         const k = ky * KB[dx + 1];
         const cj = ctrl ? ctrl[j] : 0;
-        if (cj > 0 && chal[j] < NATION_LIMIT) { add(oj, k * (1 - cj)); add(chal[j], k * cj); } else add(oj, k);
+        const split = cj > 0 && chal[j] < NATION_LIMIT;
+        const wt = split ? k * (1 - cj) : k;
+        let m = 0;
+        while (m < n && L[m] !== oj) m++;
+        if (m < n) W[m] += wt; else { L[n] = oj; W[n] = wt; n++; }
+        if (split) {
+          const c = chal[j], wc = k * cj;
+          m = 0;
+          while (m < n && L[m] !== c) m++;
+          if (m < n) W[m] += wc; else { L[n] = c; W[n] = wc; n++; }
+        }
       }
     }
     let wo = 0, l2 = WATER, w2 = 0;
@@ -374,14 +382,22 @@ export class TerritoryGL {
   flushState(now) {
     let lo = GRID_H, hi = -1;
     if (this.warAll && now - this.warAt > 300) {
-      // Wars began or ended: refresh the at-war bit on every border cell.
+      // Wars began or ended: only the at-war bit of border cells can change, so patch that bit
+      // in place instead of recomputing every border cell.
       this.warAll = false;
       this.warAt = now;
+      const st = this.state, nat = this.game.nations;
       for (let i = 0; i < GRID_N; i++) {
-        if (((this.state[i] >>> 11) & 2047) === L_WATER) continue;
-        this.recompute(i);
+        const v = st[i];
+        const r = (v >>> 11) & 2047, o = v & 2047;
+        if (r >= L_TOP || o >= L_TOP) continue;
+        const war = nat[o].enemies.has(r) ? 1 : 0;
+        if (((v >>> 30) & 1) === war) continue;
+        st[i] = war ? (v | 0x40000000) >>> 0 : (v & ~0x40000000) >>> 0;
+        const y = (i / GRID_W) | 0;
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
       }
-      lo = 0; hi = GRID_H - 1;
     }
     for (let k = 0; k < this.dirtyN; k++) {
       const i = this.dirtyList[k];
