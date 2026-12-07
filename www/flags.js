@@ -1,12 +1,14 @@
 // flags.js
-// Procedural, fully offline national flags. Every territory on the world map has a flag spec
-// that is painted with canvas vector primitives (stripes, Nordic crosses, cantons, stars,
-// crescents, suns, saltires, eagles, shields and emblems), so no image file can ever fail to
-// load inside the APK. One painter feeds everything:
-//   - the HUD, editor and ranking (cached data-URL <img> tags, see flagHTML),
+// National flags, fully offline. Real flags are the bundled SVGs in www/flags (the public-domain
+// country-flags collection, named by ISO code, listed in flags/manifest.json and built by
+// tools/build-flags.mjs). Until a nation's SVG has loaded, and for nations without one (rebels,
+// spawned countries, Somaliland, Northern Cyprus), a procedural flag painted with canvas vector
+// primitives stands in, so a flag can never be missing. One set of entry points feeds everything:
+//   - the HUD, editor and ranking (<img> tags, see flagHTML),
 //   - the map's flag badges beside country names (cached high-DPI canvases, see flagCanvas),
-//   - the Flag Territory map mode (pixel textures stretched over each empire, see flagPixels).
-// Rebels and newly spawned nations get a generated flag derived from their map colour.
+//   - the Flag Territory map mode (pixel textures laid over each empire, see flagPixels).
+// God Mode can give any nation any flag (n.flagCode; '' means the generated flag), and the
+// manifest groups flags into sets so historical collections can be added later.
 //
 // Spec format: { t, c, w, o }
 //   t  base: 'h' horizontal bands, 'v' vertical bands, 'solid', 'uk', 'stripes' (US style), 'nepal'
@@ -282,9 +284,105 @@ export function generatedFlag(n) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Real flags
+// ---------------------------------------------------------------------------------------------
+let flagSets = [];
+let manifest = {};
+const images = new Map();
+const readyListeners = new Set();
+let notifyQueued = false;
+
+export async function loadFlagManifest(url = './flags/manifest.json') {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(String(res.status));
+    const m = await res.json();
+    flagSets = m.sets || [];
+    manifest = {};
+    for (const set of flagSets) Object.assign(manifest, set.flags);
+  } catch (err) {
+    console.warn('[flags] manifest unavailable, using drawn flags only', err);
+    flagSets = []; manifest = {};
+  }
+}
+
+export function flagSetList() { return flagSets; }
+export function hasFlagFile(code) { return !!(code && manifest[code]); }
+export function flagFileName(code) { return manifest[code] ? manifest[code][0] : ''; }
+export function onFlagsReady(fn) { readyListeners.add(fn); return () => readyListeners.delete(fn); }
+
+function notifyReady() {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  setTimeout(() => { notifyQueued = false; for (const fn of readyListeners) fn(); }, 80);
+}
+
+function requestImage(code) {
+  let e = images.get(code);
+  if (e) return e;
+  const img = new Image();
+  e = { img, ready: false, failed: false, promise: null };
+  images.set(code, e);
+  img.decoding = 'async';
+  e.promise = new Promise((resolve) => {
+    img.onload = () => { e.ready = img.naturalWidth > 0 || img.width > 0; if (!e.ready) e.failed = true; notifyReady(); resolve(); };
+    img.onerror = () => { e.failed = true; resolve(); };
+  });
+  img.src = `./flags/${code}.svg`;
+  return e;
+}
+
+// Starts loading the given flags; resolves once they are all in (or failed), or after timeoutMs.
+export function preloadFlags(codes, timeoutMs = 1500) {
+  const list = [...new Set(codes.filter(hasFlagFile))].map((c) => requestImage(c).promise);
+  return Promise.race([Promise.all(list), new Promise((r) => setTimeout(r, timeoutMs))]);
+}
+
+// The bundled flag file a nation flies, or null (God Mode choice first, then its own country).
+export function flagCode(n) {
+  if (n.flagCode === '') return null;
+  const c = n.flagCode || (n.iso ? n.iso.toLowerCase() : null);
+  return hasFlagFile(c) ? c : null;
+}
+
+function readyImage(n) {
+  const c = flagCode(n);
+  if (!c) return null;
+  const e = requestImage(c);
+  return e.ready ? { code: c, img: e.img, aspect: manifest[c][1] } : null;
+}
+
+// Width / height of the flag a nation flies (real flags keep their own proportions).
+export function flagAspect(n) {
+  const c = flagCode(n);
+  return c ? manifest[c][1] : 1.5;
+}
+
+// Paint a nation's flag into ctx at (0, 0, W, H). fit: 'stretch' fills the box exactly (the box
+// already has the flag's proportions); 'cover' fills a box of any shape, distorting the flag by at
+// most 1.35x and cropping the rest, over the nation's own colour (for flags with transparency).
+export function paintNationFlag(ctx, n, W, H, fit = 'stretch') {
+  const r = readyImage(n);
+  if (!r) { paintFlag(ctx, flagSpec(n), W, H); return; }
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  if (fit === 'cover') {
+    ctx.fillStyle = hex(n.color || [150, 150, 150]);
+    ctx.fillRect(0, 0, W, H);
+    const A = Math.min(r.aspect * 1.35, Math.max(r.aspect / 1.35, W / H));
+    let dw = W, dh = W / A;
+    if (dh < H) { dh = H; dw = H * A; }
+    ctx.drawImage(r.img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  } else ctx.drawImage(r.img, 0, 0, W, H);
+  ctx.restore();
+}
+
 // The flag a nation flies right now (its territory's flag, or a cached generated one).
 export function flagSpec(n) {
-  if (n.flag) return n.flag;
+  if (n.flag && n.flagCode !== '') return n.flag;
   const sig = (n.color || []).join(',') + '|' + n.name;
   if (!n._genFlag || n._genFlag.sig !== sig) n._genFlag = { sig, spec: generatedFlag(n) };
   return n._genFlag.spec;
@@ -294,7 +392,8 @@ const specIds = new WeakMap();
 let specSeq = 0;
 // A short string that changes whenever the flag's look changes (cache key for textures).
 export function flagKey(n) {
-  if (n.flag) {
+  if (readyImage(n)) return 'r' + flagCode(n);
+  if (n.flag && n.flagCode !== '') {
     let id = specIds.get(n.flag);
     if (!id) { id = ++specSeq; specIds.set(n.flag, id); }
     return 's' + id;
@@ -915,12 +1014,19 @@ export function flagCanvas(n, w, h, dpr = 1) {
   c.width = Math.max(1, Math.round(w * dpr));
   c.height = Math.max(1, Math.round(h * dpr));
   const x = c.getContext('2d');
-  paintFlag(x, flagSpec(n), c.width, c.height);
+  paintNationFlag(x, n, c.width, c.height);
   return remember(canvasCache, key, c, 500);
 }
 
-// <img> markup with a crisp data-URL flag (HUD inspector, editor, ranking).
+// <img> markup for the HUD inspector, editor and ranking: the bundled SVG itself when the nation
+// has a real flag (shown whole, in its own proportions, inside the box), otherwise a crisp
+// data-URL of the drawn flag.
 export function flagHTML(n, w = 30, h = 20) {
+  const code = flagCode(n);
+  if (code) {
+    requestImage(code);
+    return `<img class="flag-img flag-file" src="./flags/${code}.svg" width="${w}" height="${h}" alt="" draggable="false" decoding="async">`;
+  }
   const key = flagKey(n) + '|' + w + 'x' + h;
   let url = htmlCache.get(key);
   if (!url) {
@@ -941,7 +1047,7 @@ export function flagPixels(n, w, h) {
   if (scratch.height < h) scratch.height = h;
   const ctx = scratch.getContext('2d', { willReadFrequently: true });
   ctx.clearRect(0, 0, w, h);
-  paintFlag(ctx, flagSpec(n), w, h);
+  paintNationFlag(ctx, n, w, h, 'cover');
   const img = ctx.getImageData(0, 0, w, h);
   return { w, h, data: new Uint32Array(img.data.buffer.slice(0)) };
 }

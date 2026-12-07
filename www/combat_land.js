@@ -26,7 +26,7 @@
 // terrain modifiers off (uniform ground, no plains sweeps), supplyEncirclements turns the
 // supply system off.
 
-import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, TERRAIN } from './map.js';
+import { GRID_W, GRID_H, GRID_N, WATER, NATION_LIMIT, NO_PROVINCE, TERRAIN } from './map.js';
 import { getWar, isAllied, log } from './nations.js';
 import { WORLD_SETTINGS as RULES, onSettingsChange, changeOf } from './settings.js';
 
@@ -48,6 +48,7 @@ const POCKET_MAX_SHARE = 0.5;      // bigger pieces are a split front, not a poc
 export class LandCombat {
   constructor(game) {
     this.game = game;
+    this.sweeps = [];
     this.isBorder = new Uint8Array(GRID_N);
     this.pos = new Int32Array(GRID_N).fill(-1);
     this.capDay = new Float32Array(GRID_N).fill(-1e9);
@@ -197,6 +198,7 @@ export class LandCombat {
       this.lastFronts = now;
       this.daysSinceFronts = 0;
     }
+    if (days > 0 && this.sweeps.length) this.runSweeps(days);
     if (days <= 0 || g.wars.size === 0) return;
     const want = this.count * SAMPLE_RATE * days * RULES.combatSpeed + this.carry;
     let samples = Math.floor(want);
@@ -487,5 +489,62 @@ export class LandCombat {
     g.setOwner(to, a, from);
     g.fx?.recordCapture(from, to, a, b);
     this.capturesThisSecond++;
+    if (!this.sweeping) this.provinceSurrender(to, a, b);
+  }
+
+  // Province surrender: once an attacker holds the set share of a province, the defender's
+  // remaining cells in it give in. They are queued nearest-first and handed over over a few game
+  // days, so the frontline wave rolls across the province instead of it flipping in one frame.
+  provinceSurrender(cell, a, b) {
+    const g = this.game;
+    const share = (RULES.provinceSurrender ?? 60) / 100;
+    if (share >= 1 || !g.provTally || b >= NATION_LIMIT) return;
+    const pv = g.provOf[cell];
+    if (pv === NO_PROVINCE) return;
+    const t = g.provTally[pv];
+    if (!t.get(b)) return;
+    const size = g.provStart[pv + 1] - g.provStart[pv];
+    if (size < 3 || (t.get(a) || 0) < size * share) return;
+    for (const sw of this.sweeps) if (sw.pv === pv && sw.a === a && sw.b === b) return;
+    const { owner, provCells, provStart } = g;
+    const cells = [];
+    for (let k = provStart[pv]; k < provStart[pv + 1]; k++) { const i = provCells[k]; if (owner[i] === b) cells.push(i); }
+    const cx = cell % GRID_W, cy = (cell / GRID_W) | 0;
+    const d = (i) => ((i % GRID_W) - cx) ** 2 + (((i / GRID_W) | 0) - cy) ** 2;
+    cells.sort((p, q) => d(p) - d(q));
+    this.sweeps.push({ pv, a, b, cells, idx: 0, carry: 0, rate: Math.max(6, cells.length / 3) });
+    const p = g.provinces[pv];
+    if (p.name && cells.length >= 6) log(g, `${p.name} surrenders to ${g.nations[a].name}`, 'war', [a, b]);
+  }
+
+  runSweeps(days) {
+    const g = this.game, { owner, nations } = g;
+    this.sweeping = true;
+    for (let s = this.sweeps.length - 1; s >= 0; s--) {
+      const sw = this.sweeps[s];
+      const live = nations[sw.a].alive && nations[sw.b].alive && getWar(g, sw.a, sw.b);
+      if (!live) { this.sweeps.splice(s, 1); continue; }
+      const want = sw.rate * days * RULES.combatSpeed + sw.carry;
+      let n = Math.floor(want);
+      sw.carry = want - n;
+      // Cells next to the attacker go first; a cell with no such neighbour waits for one, and
+      // once only unreachable cells (enclaves) are left they surrender as they are.
+      let misses = 0;
+      while (n > 0 && sw.idx < sw.cells.length) {
+        const i = sw.cells[sw.idx++];
+        if (owner[i] !== sw.b) continue;
+        let src = -1;
+        const x = i % GRID_W;
+        for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
+          if (j >= 0 && j < GRID_N && owner[j] === sw.a) { src = j; break; }
+        }
+        if (src < 0 && misses <= sw.cells.length - sw.idx) { sw.cells.push(i); misses++; continue; }
+        misses = 0;
+        this.capture(src, i, sw.a, sw.b);
+        n--;
+      }
+      if (sw.idx >= sw.cells.length) this.sweeps.splice(s, 1);
+    }
+    this.sweeping = false;
   }
 }

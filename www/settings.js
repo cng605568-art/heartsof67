@@ -63,6 +63,8 @@ export const SETTINGS_SCHEMA = [
         desc: 'Mountain and forest defence bonuses, fast sweeps across open plains.' },
       { key: 'supplyEncirclements', type: 'toggle', def: true, icon: 'target', label: 'Supply & encirclement',
         desc: 'Cut-off pockets starve, weaken and surrender.' },
+      { key: 'provinceSurrender', type: 'range', def: 60, min: 30, max: 100, step: 5, icon: 'provinces', label: 'Province surrender',
+        desc: 'Take this share of a province and the rest of it gives in. 100% turns it off.', unit: '%' },
       { key: 'resourceMultiplier', type: 'range', def: 1, min: 0.5, max: 3, step: 0.1, icon: 'coins', label: 'Resource income',
         desc: 'Scales Gold, Oil and manpower recovery.', unit: 'x' },
       { key: 'mapDisplayMode', type: 'select', def: 'political', icon: 'layers', label: 'Map style',
@@ -218,7 +220,7 @@ export function formatSetting(key, value = state[key]) {
   const it = ITEMS.get(key);
   if (!it) return String(value);
   if (it.type === 'toggle') return value ? 'On' : 'Off';
-  if (it.type === 'range') return `${Number(value).toFixed(it.step < 0.1 ? 2 : 1)}${it.unit || ''}`;
+  if (it.type === 'range') return `${Number(value).toFixed(it.step >= 1 ? 0 : it.step < 0.1 ? 2 : 1)}${it.unit || ''}`;
   if (it.type === 'select') return (it.options.find((o) => o.value === value) || {}).label || String(value);
   return String(value);
 }

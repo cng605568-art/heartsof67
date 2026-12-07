@@ -1,0 +1,16 @@
+{
+  "name": "heartsof67-tools",
+  "private": true,
+  "type": "module",
+  "description": "Offline build tools: convert SVG World Map into www/world.json and the country-flags SVGs into www/flags/.",
+  "scripts": {
+    "build-world": "node build-world.mjs",
+    "build-flags": "node build-flags.mjs"
+  },
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "country-region-data": "^4.1.0",
+    "svgo": "^3.3.2",
+    "svgpath": "2.6.0"
+  }
+}

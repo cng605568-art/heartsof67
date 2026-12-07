@@ -1,6 +1,7 @@
 // main.js
-// Boots the simulator: loads the offline world map, builds the shared game state, wires the
-// map renderer, land combat, animations and UI, then runs the 60 FPS loop.
+// Boots the simulator: loads the offline world (world.json: countries, provinces and coastline)
+// and the flag manifest, builds the shared game state, wires the map renderer, land combat,
+// animations and UI, then runs the 60 FPS loop.
 //
 // ── Extension contract (Phase 2: combat_naval.js, combat_air.js, diplomacy.js) ──────────
 // Each module default-exports a "system" object. Every field is optional:
@@ -31,7 +32,13 @@
 // capture wave (game.map.flashCapture: a 300 ms gold-white wash into the conqueror's colour).
 // Land combat (combat_land.js) advances fronts as cohesive waves; animations.js traces the
 // fronts between warring nations as smooth curves with marching chevrons. Flags come from
-// flags.js (flagSpec / flagHTML / flagCanvas / paintFlag) for every nation, including rebels.
+// flags.js (flagHTML / flagCanvas / flagPixels / paintNationFlag): the bundled SVG of the
+// nation's ISO code (nation.iso, or a God Mode choice in nation.flagCode), with a drawn flag
+// standing in for rebels and spawned countries and until the file has loaded.
+// Provinces: game.provinces[k] = { id, name, territory, size, adj }, game.provOf[cell] (0xffff =
+// none), game.provCells / game.provStart (cells of province k are provCells[provStart[k] ..
+// provStart[k + 1]]), game.provTally[k] (Map nationId -> cells held, kept by setOwner) and
+// game.provinceAt(cell). Land captures apply the Province surrender rule (combat_land.js).
 // Nations carry gold, oil, oilCells, blockadeLoss (0..1, cuts income), warDamage (0..0.7, cuts
 // income, from strategic bombing), navy {d, b, t} and air {f, b, p}.
 // World Settings & Simulation Rules live in settings.js (game.settings = WORLD_SETTINGS). Every
@@ -39,11 +46,12 @@
 // This file applies the map style, disbands alliances when they are switched off and writes
 // rule changes into the World History.
 
-import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, loadWorld, MapRenderer } from './map.js';
+import { GRID_W, GRID_H, GRID_N, NATION_LIMIT, NO_PROVINCE, loadWorld, MapRenderer } from './map.js';
 import * as N from './nations.js';
 import { LandCombat } from './combat_land.js';
 import { Animations } from './animations.js';
 import { UI, addIcon } from './ui.js';
+import { loadFlagManifest, preloadFlags, flagCode, onFlagsReady } from './flags.js';
 import { WORLD_SETTINGS, onSettingsChange, changeOf, formatSetting, settingInfo } from './settings.js';
 
 const EXTENSION_MODULES = [
@@ -69,6 +77,10 @@ function createGame(world, seed) {
     W: GRID_W, H: GRID_H, N: GRID_N,
     owner: world.owner,
     origin: new Uint16Array(world.owner),
+    provinces: world.provinces || [],
+    provOf: world.provOf || null,
+    provStart: world.provStart || null,
+    provCells: world.provCells || null,
     terrain: world.terrain,
     coastal: world.coastal,
     oil: world.oil,
@@ -97,6 +109,14 @@ function createGame(world, seed) {
     const old = owner[i];
     if (old === nid) return;
     owner[i] = nid;
+    if (game.provTally) {
+      const pv = game.provOf[i];
+      if (pv !== NO_PROVINCE) {
+        const t = game.provTally[pv];
+        if (old < NATION_LIMIT) { const c = (t.get(old) || 0) - 1; if (c > 0) t.set(old, c); else t.delete(old); }
+        if (nid < NATION_LIMIT) t.set(nid, (t.get(nid) || 0) + 1);
+      }
+    }
     const org = origin[i];
     const oilCell = game.oil[i];
     if (old < NATION_LIMIT) {
@@ -119,6 +139,19 @@ function createGame(world, seed) {
     if (nid < NATION_LIMIT && old < NATION_LIMIT) game.map.flashCapture(i);
     game.labelsDirty++;
   };
+
+  // Cells held per nation in every province (kept up to date by setOwner).
+  game.rebuildProvTally = () => {
+    if (!game.provOf) return;
+    const tally = game.provinces.map(() => new Map());
+    const { owner, provOf } = game;
+    for (let i = 0; i < GRID_N; i++) {
+      const o = owner[i], pv = provOf[i];
+      if (o < NATION_LIMIT && pv !== NO_PROVINCE) tally[pv].set(o, (tally[pv].get(o) || 0) + 1);
+    }
+    game.provTally = tally;
+  };
+  game.provinceAt = (i) => (game.provOf && i >= 0 && game.provOf[i] !== NO_PROVINCE ? game.provinces[game.provOf[i]] : null);
 
   game.modLayers = [];
   game.addModLayer = () => {
@@ -210,7 +243,7 @@ function seedFromUrl() {
 }
 
 async function boot() {
-  const world = await loadWorld('./world-110m.json');
+  const [world] = await Promise.all([loadWorld('./world.json'), loadFlagManifest()]);
   const seed = seedFromUrl() ?? ((Date.now() ^ (Math.random() * 1e9)) >>> 0);
   window.history.replaceState(null, '', `#seed=${seed}`);
   const game = createGame(world, seed);
@@ -224,6 +257,10 @@ async function boot() {
   const canvas = document.getElementById('map');
   game.map = new MapRenderer(game, canvas, world);
   N.createNations(game, world);
+  game.rebuildProvTally();
+  // Real flags load in the background; the first frame waits briefly for them so the map does
+  // not open on stand-in flags, and anything that arrives later swaps in on its own.
+  await preloadFlags(game.nations.filter((n) => n.alive).map(flagCode), 1500);
   game.land = new LandCombat(game);
   game.land.computeFronts();
   game.fx = new Animations(game);
@@ -235,6 +272,7 @@ async function boot() {
   game.labelsDirty = 0;
   game.settings = WORLD_SETTINGS;
   game.ui = new UI(game);
+  onFlagsReady(() => game.ui.onFlagsReady?.());
   await loadExtensions(game);
   game.ui.applyMapMode(WORLD_SETTINGS.mapDisplayMode);
   onSettingsChange((changes, meta) => applyRuleChanges(game, changes, meta));

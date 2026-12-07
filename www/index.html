@@ -51,6 +51,9 @@
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); background: #26303c; }
     .flag svg { width: 100%; height: 100%; display: block; }
     .flag img { width: 100%; height: 100%; display: block; }
+    /* Bundled SVG flags keep their own proportions inside the box. */
+    .flag:has(> img.flag-file) { background: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
+    img.flag-file { object-fit: contain; filter: drop-shadow(0 0 0.6px rgba(255, 255, 255, 0.55)) drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45)); }
     .flag.is-globe { background: transparent; box-shadow: none; color: var(--muted); }
     .flag.is-globe svg { width: 22px; height: 22px; }
     .insp-main { min-width: 0; max-width: 300px; }
@@ -133,6 +136,7 @@
     #rank-list li.on { background: var(--gold-soft); border-radius: 8px; }
     #rank-list .rk { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; font-size: 11.5px; }
     #rank-list .fl svg, #rank-list .fl img { display: block; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); }
+    #rank-list .fl img.flag-file { border-radius: 0; box-shadow: none; }
     #rank-list .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
     #rank-list .vl { font-variant-numeric: tabular-nums; font-size: 12px; }
     #rank-list .dim { color: var(--muted); min-width: 44px; text-align: right; }
@@ -166,6 +170,40 @@
     #ed-stats div { background: rgba(255, 255, 255, 0.04); border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; }
     #ed-stats span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
     #ed-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
+    button.flag { padding: 0; cursor: pointer; }
+    button.flag:active { transform: scale(0.96); }
+    .flag-field .flag-choose { grid-column: 2 / 4; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; padding: 0 10px 0 12px;
+      border-radius: 11px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--glass-line); font-size: 13px; font-weight: 600; color: var(--text); min-width: 0; }
+    .flag-choose span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .flag-choose i { color: var(--muted); display: grid; place-items: center; flex: none; }
+    .flag-choose:active { background: rgba(255, 255, 255, 0.09); }
+
+    /* flag picker (God Mode) */
+    #flag-picker { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4, 8, 14, 0.5); pointer-events: auto; z-index: 6; }
+    .picker-card { width: min(640px, 94vw); height: min(560px, calc(100dvh - 16px)); padding: 12px; display: flex; flex-direction: column; overflow: hidden; }
+    .fp-tools { display: flex; align-items: center; gap: 8px; margin: 10px 0 8px; flex: none; }
+    .fp-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 18px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-line); color: var(--muted); }
+    .fp-search i { display: grid; place-items: center; }
+    .fp-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); font: 500 13px system-ui, sans-serif;
+      outline: none; user-select: text; -webkit-user-select: text; }
+    .fp-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+    .fp-sets { display: flex; gap: 4px; flex: none; }
+    .fp-sets button { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12px; font-weight: 600; color: var(--muted); background: rgba(255, 255, 255, 0.05); }
+    .fp-sets button.on { background: var(--gold-soft); color: #f0d58c; box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.4); }
+    .fp-grid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); grid-auto-rows: 76px; gap: 6px; padding: 2px; align-content: start; }
+    .fp-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; padding: 6px 4px;
+      background: rgba(255, 255, 255, 0.035); min-width: 0; }
+    .fp-tile:active { background: rgba(255, 255, 255, 0.09); }
+    .fp-tile.on { background: var(--gold-soft); box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.45); }
+    .fp-img { width: 54px; height: 36px; display: grid; place-items: center; }
+    .fp-img img { max-width: 54px; max-height: 36px; width: auto; height: auto; display: block; }
+    .fp-img img:not(.flag-file) { width: 54px; height: 36px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); }
+    .fp-img img.flag-file { width: 54px; height: 36px; object-fit: contain; }
+    .fp-nm { font-size: 10.5px; font-weight: 600; color: #cfd7df; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+    .fp-tile.special .fp-nm { color: #f0d58c; }
+    .fp-empty { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; text-align: center; padding: 26px 0; }
 
     /* world settings */
     #btn-settings { position: fixed; top: calc(var(--sat) + var(--edge)); left: calc(var(--sal) + var(--edge)); width: 48px; height: 48px; border-radius: 24px;
@@ -320,13 +358,15 @@
     <div id="editor" class="hidden">
       <div class="card glass" role="dialog" aria-label="Edit country">
         <div class="card-head">
-          <div id="ed-flag" class="flag"></div>
+          <button id="ed-flag" class="flag" aria-label="Change flag"></button>
           <input id="ed-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Country name">
           <button id="ed-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Close"></button>
         </div>
         <div class="field"><label for="ed-strength">Strength</label><input id="ed-strength" type="range" min="0.25" max="5" step="0.05"><output id="ed-strength-val"></output></div>
         <div class="field"><label for="ed-aggr">Aggression</label><input id="ed-aggr" type="range" min="0" max="1" step="0.01"><output id="ed-aggr-val"></output></div>
         <div class="field"><label for="ed-color">Map colour</label><input id="ed-color" type="color"><output></output></div>
+        <div class="field flag-field"><label for="ed-flag-btn">Flag</label>
+          <button id="ed-flag-btn" class="flag-choose"><span id="ed-flag-name"></span><i data-icon="chevR" data-size="15"></i></button></div>
         <div class="num-row">
           <label>Gold<input id="ed-gold" type="number" inputmode="numeric" min="0" step="100"></label>
           <label>Oil<input id="ed-oil" type="number" inputmode="numeric" min="0" step="50"></label>
@@ -346,6 +386,21 @@
           <button class="btn" id="ed-release" data-icon="release" data-size="16">Grant independence</button>
           <button class="btn danger" id="ed-delete" data-icon="trash" data-size="16"><span>Delete country</span></button>
         </div>
+      </div>
+    </div>
+
+    <div id="flag-picker" class="hidden">
+      <div class="card glass picker-card" role="dialog" aria-label="Choose a flag">
+        <div class="set-head">
+          <div class="set-badge" data-icon="flag" data-size="19"></div>
+          <div class="set-title"><b>Choose a flag</b><span id="fp-sub"></span></div>
+          <button id="fp-close" class="icon-btn" data-icon="close" data-size="16" aria-label="Close"></button>
+        </div>
+        <div class="fp-tools">
+          <label class="fp-search"><i data-icon="search" data-size="15"></i><input id="fp-search" type="search" placeholder="Search flags" autocomplete="off" spellcheck="false" aria-label="Search flags"></label>
+          <div id="fp-sets" class="fp-sets" role="tablist" aria-label="Flag sets"></div>
+        </div>
+        <div id="fp-grid" class="fp-grid"></div>
       </div>
     </div>
 

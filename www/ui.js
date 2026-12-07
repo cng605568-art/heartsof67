@@ -6,7 +6,7 @@
 // modules extend.
 
 import { GRID_W, NATION_LIMIT } from './map.js';
-import { flagHTML } from './flags.js';
+import { flagHTML, flagCode, flagSetList, flagFileName, hasFlagFile } from './flags.js';
 import {
   formatDate, rgbToHex, triggerRevolt, spawnNation, makePeace, declareWar, recomputeMax, log,
   deleteNation, createAlliance, joinAlliance, leaveAlliance, isAllied,
@@ -33,6 +33,8 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   refill: '<path d="M20 11.5A8 8 0 1 1 17.7 6"/><path d="M20 4v4.5h-4.5"/>',
   flag: '<path d="M5.5 21V4"/><path d="M5.5 4.5h11.5l-2.2 3.7 2.2 3.8H5.5"/>',
+  chevR: '<path d="m9.5 6 6 6-6 6"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.4 4.4"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   mountain: '<path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
@@ -59,6 +61,7 @@ const ICONS = {
   shieldPlain: '<path d="M12 21s-7.5-3.5-7.5-10V5.2L12 2.5l7.5 2.7V11c0 6.5-7.5 10-7.5 10z"/>',
   clockFwd: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5V8h-3.5"/><path d="M12 8v4.5l2.8 1.7"/>',
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+  provinces: '<path d="M4 5.5 9 4l6 2 5-1.5v14L15 20l-6-2-5 1.5z"/><path d="M9 4v6.5l6 2V6M9 10.5 4 12M15 12.5l5-1.5M12 11.5 11 18.6"/>',
   coins: '<ellipse cx="9" cy="7" rx="5.5" ry="2.5"/><path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5V7"/><path d="M9.5 16.3c.9.6 2.4 1 4 1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.8-2.2-4.3-2.4"/><path d="M19 14.8v3.7c0 1.4-2.5 2.5-5.5 2.5-1.6 0-3.1-.4-4-1"/>',
   dove: '<path d="M3.5 13.5c2.5 0 4.2-1 5.5-3.2L11.5 6l1.7 3.2c.8 1.4 2.1 2.2 3.8 2.2H21l-3 2.4c-1.5 1.2-3 1.7-5 1.7H10L6 19l1.2-3.7c-1.6-.2-2.8-.8-3.7-1.8z"/><path d="M13 9.5 16.5 4"/>',
   parachute: '<path d="M3 11a9 9 0 0 1 18 0"/><path d="M3 11c1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0 1.5-1.2 3-1.2 4.5 0"/><path d="M3 11l8 8M21 11l-8 8M12 11v8"/><rect x="10.5" y="18.5" width="3" height="3" rx="0.8"/>',
@@ -264,7 +267,7 @@ export class UI {
     const nameAt = (o) => (o >= 0 && o < NATION_LIMIT ? g.nations[o] : null);
     this.registerTool({
       id: 'inspect', label: 'Inspect', icon: 'inspect', hint: 'Tap a country', group: 'map',
-      onTap: (cell, info) => this.select(nameAt(info.owner) ? info.owner : -1),
+      onTap: (cell, info) => this.select(nameAt(info.owner) ? info.owner : -1, cell),
     });
     this.registerTool({
       id: 'paint', label: 'Territory brush', icon: 'brush', needsSelection: true, group: 'map',
@@ -384,7 +387,11 @@ export class UI {
   }
 
   // --- selection & inspector ------------------------------------------------
-  select(id) {
+  // `cell` is the tapped cell when selecting from the map: its province is outlined and named.
+  select(id, cell = -1) {
+    const g = this.game;
+    const pv = id >= 0 && cell >= 0 && g.provOf && g.provOf[cell] !== 0xffff ? g.provOf[cell] : -1;
+    if (pv !== this.tapProvince) { this.tapProvince = pv; this.map.highlightProvince(pv); }
     this.selected = id;
     this.map.setSelected(id);
     this.renderInspector(true);
@@ -420,6 +427,14 @@ export class UI {
     }
     this.$('insp-name').textContent = n.name;
     const parts = [];
+    // The tapped province, while this nation still holds part of it.
+    const pv = this.tapProvince ?? -1;
+    if (pv >= 0 && g.provTally?.[pv]?.get(n.id)) {
+      const pr = g.provinces[pv];
+      const held = g.provTally[pv].get(n.id), size = g.provStart[pv + 1] - g.provStart[pv];
+      const label = pr.name || 'Province';
+      parts.push(held < size ? `${label} (${Math.round((held / size) * 100)}% held)` : label);
+    }
     if (n.overlord >= 0 && g.nations[n.overlord]?.alive) parts.push(`Puppet of ${g.nations[n.overlord].short}`);
     else parts.push(n.alliance ? n.alliance.name : 'Non-aligned');
     parts.push(ERA_NAMES[n.era || 0]);
@@ -442,6 +457,7 @@ export class UI {
     const n = this.selectedNation();
     if (!n) return;
     this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
+    this.$('ed-flag-name').textContent = this.flagLabel(n);
     this.$('ed-name').value = n.name;
     this.$('ed-strength').value = n.strength;
     this.$('ed-strength-val').textContent = `×${n.strength.toFixed(2)}`;
@@ -480,7 +496,90 @@ export class UI {
       <div><span>Airbases</span><b>${this.game.air ? this.game.air.basesOf(n.id).length : 0}${n.warDamage > 0.02 ? ` · war damage −${Math.round(n.warDamage * 100)}%` : ''}</b></div>`;
     this.$('editor').classList.remove('hidden');
   }
-  closeEditor() { this.$('editor').classList.add('hidden'); }
+  closeEditor() { this.closeFlagPicker(); this.$('editor').classList.add('hidden'); }
+
+  // --- flags (God Mode picker) -----------------------------------------------------
+  flagLabel(n) {
+    if (n.flagCode === '') return 'Drawn from map colour';
+    const code = flagCode(n);
+    if (!code) return 'Drawn flag';
+    return n.flagCode ? flagFileName(code) : `${flagFileName(code)} (own flag)`;
+  }
+
+  openFlagPicker() {
+    const n = this.selectedNation();
+    if (!n) return;
+    this.flagPickFor = n.id;
+    this.$('fp-sub').textContent = `For ${n.name}`;
+    const sets = flagSetList();
+    if (!this.flagSet || !sets.some((x) => x.id === this.flagSet)) this.flagSet = sets[0]?.id || '';
+    const tabs = this.$('fp-sets');
+    tabs.innerHTML = '';
+    for (const set of sets) {
+      const b = document.createElement('button');
+      b.textContent = set.name.replace(/ flags$/i, '');
+      b.setAttribute('role', 'tab');
+      b.className = set.id === this.flagSet ? 'on' : '';
+      b.addEventListener('click', () => { this.flagSet = set.id; tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); this.renderFlagGrid(); });
+      tabs.appendChild(b);
+    }
+    tabs.classList.toggle('hidden', sets.length < 2);
+    this.$('fp-search').value = '';
+    this.renderFlagGrid();
+    this.$('flag-picker').classList.remove('hidden');
+  }
+
+  closeFlagPicker() { this.$('flag-picker')?.classList.add('hidden'); }
+
+  renderFlagGrid() {
+    const n = this.game.nations[this.flagPickFor];
+    const grid = this.$('fp-grid');
+    if (!n) return;
+    const q = this.$('fp-search').value.trim().toLowerCase();
+    const set = flagSetList().find((x) => x.id === this.flagSet);
+    const tiles = [];
+    const tile = (key, label, imgHTML, on, special) => `<button class="fp-tile${on ? ' on' : ''}${special ? ' special' : ''}" data-key="${key}" title="${esc(label)}">` +
+      `<span class="fp-img">${imgHTML}</span><span class="fp-nm">${esc(label)}</span></button>`;
+    if (!q) {
+      const own = { ...n, flagCode: undefined, _genFlag: null };
+      const drawn = { ...n, flagCode: '', _genFlag: null };
+      const ownCode = flagCode(own);
+      tiles.push(tile('own', ownCode ? 'Own flag' : 'Original', flagHTML(own, 54, 36), n.flagCode === undefined, true));
+      tiles.push(tile('drawn', 'From map colour', flagHTML(drawn, 54, 36), n.flagCode === '', true));
+    }
+    const cur = n.flagCode || '';
+    for (const [code, [name]] of Object.entries(set ? set.flags : {}).sort((a, b) => a[1][0].localeCompare(b[1][0]))) {
+      if (q && !name.toLowerCase().includes(q) && code !== q) continue;
+      tiles.push(tile(`f:${code}`, name, `<img class="flag-file" src="./flags/${code}.svg" alt="" loading="lazy" decoding="async" draggable="false">`, cur === code, false));
+    }
+    grid.innerHTML = tiles.length ? tiles.join('') : '<div class="fp-empty">No flag matches that search.</div>';
+  }
+
+  pickFlag(key) {
+    const g = this.game, n = g.nations[this.flagPickFor];
+    if (!n || !n.alive) { this.closeFlagPicker(); return; }
+    if (key === 'own') delete n.flagCode;
+    else if (key === 'drawn') n.flagCode = '';
+    else if (key.startsWith('f:') && hasFlagFile(key.slice(2))) n.flagCode = key.slice(2);
+    else return;
+    log(g, `God Mode: ${n.name} now flies ${key === 'drawn' ? 'a flag drawn from its colour' : key === 'own' ? 'its own flag' : `the flag of ${flagFileName(n.flagCode)}`}`, 'god', [n.id]);
+    this.closeFlagPicker();
+    this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
+    this.$('ed-flag-name').textContent = this.flagLabel(n);
+    this.renderInspector(true);
+    if (this.tab === 'rank') this.renderRanking();
+  }
+
+  // Called when bundled flag files finish loading: swap stand-in flags in the HUD.
+  onFlagsReady() {
+    this.renderInspector(true);
+    const n = this.selectedNation();
+    if (n && !this.$('editor').classList.contains('hidden')) {
+      this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
+      this.$('ed-flag-name').textContent = this.flagLabel(n);
+    }
+    if (this.tab === 'rank' && this.$('drawer').classList.contains('open')) this.renderRanking();
+  }
 
   // --- HUD wiring ---------------------------------------------------------------
   bindHud() {
@@ -520,6 +619,16 @@ export class UI {
     });
     this.$('btn-settings').classList.toggle('custom', !isDefault());
     this.$('ed-close').addEventListener('click', () => this.closeEditor());
+    this.$('ed-flag').addEventListener('click', () => this.openFlagPicker());
+    this.$('ed-flag-btn').addEventListener('click', () => this.openFlagPicker());
+    this.$('fp-close').addEventListener('click', () => this.closeFlagPicker());
+    this.$('flag-picker').addEventListener('click', (e) => {
+      if (e.target.id === 'flag-picker') { this.closeFlagPicker(); return; }
+      const t = e.target.closest('.fp-tile');
+      if (t) this.pickFlag(t.dataset.key);
+    });
+    let searchTimer = 0;
+    this.$('fp-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => this.renderFlagGrid(), 120); });
     this.$('editor').addEventListener('click', (e) => { if (e.target.id === 'editor') this.closeEditor(); });
     this.$('ed-name').addEventListener('change', (e) => {
       const n = this.selectedNation();
@@ -553,6 +662,7 @@ export class UI {
       n.color = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
       this.map.needsRepaint = true;
       this.$('ed-flag').innerHTML = flagHTML(n, 42, 28);
+      this.$('ed-flag-name').textContent = this.flagLabel(n);
       this.renderInspector(true);
     });
     this.$('ed-refill').addEventListener('click', () => { const n = this.selectedNation(); if (n) { recomputeMax(n); n.manpower = n.maxManpower; this.openEditor(); } });
@@ -615,7 +725,10 @@ export class UI {
       if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); this.$('btn-play').click(); }
       if (e.key >= '1' && e.key <= '4') this.$('speed').querySelectorAll('button')[+e.key - 1].click();
-      if (e.key === 'Escape') { this.closeEditor(); this.closeSettings(); this.setTool('inspect'); }
+      if (e.key === 'Escape') {
+        if (!this.$('flag-picker').classList.contains('hidden')) { this.closeFlagPicker(); return; }
+        this.closeEditor(); this.closeSettings(); this.setTool('inspect');
+      }
     });
     this.renderPlay();
   }

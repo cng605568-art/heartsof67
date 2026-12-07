@@ -1,12 +1,14 @@
 // map.js
-// World geometry (offline TopoJSON), Miller projection, territory rasterization onto the
-// 640x360 ownership grid, procedural terrain, the camera and the Canvas2D map renderer.
+// World geometry (offline world.json: countries, provinces and a detailed coastline as lon/lat
+// rings), Miller projection, province rasterization onto the 640x360 ownership grid, procedural
+// terrain, the camera and the Canvas2D map renderer (with level-of-detail coastline, province
+// borders and the tapped-province outline).
 // The renderer also owns the capture wave (freshly conquered cells wash from a gold-white
 // highlight into the conqueror's colour over 300 ms), the Flag Territory layer (each country's
 // national flag clipped inside its borders and stretched over its landmass) and the flag
 // badges drawn beside country names.
 
-import { flagSpec, flagKey, flagPixels, flagCanvas, paintFlag } from './flags.js';
+import { flagKey, flagPixels, flagCanvas, flagAspect, paintNationFlag } from './flags.js';
 
 export const GRID_W = 640;
 export const GRID_H = 360;
@@ -78,42 +80,11 @@ export function packRGB(r, g, b) {
 }
 
 // ---------------------------------------------------------------------------
-// TopoJSON decoding
+// Ring projection
 // ---------------------------------------------------------------------------
-function decodeArcs(topo) {
-  const [sx, sy] = topo.transform.scale;
-  const [tx, ty] = topo.transform.translate;
-  return topo.arcs.map((arc) => {
-    let x = 0, y = 0;
-    const out = new Array(arc.length);
-    for (let k = 0; k < arc.length; k++) {
-      x += arc[k][0];
-      y += arc[k][1];
-      out[k] = [x * sx + tx, y * sy + ty];
-    }
-    return out;
-  });
-}
-
-function ringLonLat(arcs, refs) {
-  const pts = [];
-  for (const ref of refs) {
-    const arc = ref < 0 ? arcs[~ref].slice().reverse() : arcs[ref];
-    for (let k = pts.length ? 1 : 0; k < arc.length; k++) pts.push(arc[k]);
-  }
-  return pts;
-}
-
-function geometryPolygons(arcs, geom) {
-  if (!geom) return [];
-  if (geom.type === 'Polygon') return [geom.arcs.map((r) => ringLonLat(arcs, r))];
-  if (geom.type === 'MultiPolygon') return geom.arcs.map((p) => p.map((r) => ringLonLat(arcs, r)));
-  if (geom.type === 'GeometryCollection') return geom.geometries.flatMap((g) => geometryPolygons(arcs, g));
-  return [];
-}
-
-// Natural Earth rings that cross the antimeridian jump from +180 to -180. Unwrap them
-// into one continuous ring; rings that circle a pole (Antarctica) are closed along the pole.
+// Rings that cross the antimeridian jump from +180 to -180. Unwrap them into one continuous
+// ring; rings that circle a pole are closed along the pole. (The SVG World Map is centred on
+// 10 E, so its rings run continuously from -170 to +190 and need no unwrapping.)
 function unwrapRing(ring) {
   const out = [[ring[0][0], ring[0][1]]];
   let off = 0, latSum = ring[0][1];
@@ -239,23 +210,253 @@ export async function loadWorld(url) {
   return buildWorld(await res.json());
 }
 
-export function buildWorld(topo) {
-  const arcs = decodeArcs(topo);
-  const territories = [];
-  let icePolys = [];
-  for (const g of topo.objects.countries.geometries) {
-    const name = (g.properties && g.properties.name) || 'Unknown';
-    const polys = expandCopies(geometryPolygons(arcs, g).map(projectPolygon));
-    if (name === 'Antarctica') { icePolys = polys; continue; }
-    territories.push({ name, iso: g.id || '', polys, centroid: polygonsCentroid(polys) });
+export const NO_PROVINCE = 0xffff;
+
+function decodeRing(arr, q) {
+  const out = new Array(arr.length / 2);
+  let x = 0, y = 0;
+  for (let k = 0; k < arr.length; k += 2) { x += arr[k]; y += arr[k + 1]; out[k / 2] = [x / q, y / q]; }
+  return out;
+}
+
+// Douglas-Peucker on a projected ring (flat [x, y, ...]), used for the low-detail coastline.
+function simplifyFlat(r, tol) {
+  const n = r.length / 2;
+  if (n <= 6) return r;
+  const keep = new Uint8Array(n);
+  keep[0] = 1; keep[n - 1] = 1;
+  const stack = [[0, n - 1]], t2 = tol * tol;
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const ax = r[a * 2], ay = r[a * 2 + 1], dx = r[b * 2] - ax, dy = r[b * 2 + 1] - ay, L2 = dx * dx + dy * dy;
+    let best = -1, bd = t2;
+    for (let i = a + 1; i < b; i++) {
+      const px = r[i * 2] - ax, py = r[i * 2 + 1] - ay;
+      const t = L2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / L2)) : 0;
+      const d = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+      if (d > bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { keep[best] = 1; stack.push([a, best], [best, b]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(r[i * 2], r[i * 2 + 1]);
+  return out;
+}
+
+// The land outline at several levels of detail. Each use takes the coarsest level whose error
+// stays under about a device pixel, and when zoomed in only the part on screen: the fill (land
+// clip) keeps whole rings whose bounds touch the view, the coastline keeps only its pieces in the
+// visible blocks. Stroking cost grows with the length of the whole path, so culling it (and
+// caching the stroked coastline, see MapRenderer.drawCoast) keeps a detailed coast at 60 FPS.
+const LAND_TOLS = [0.8, 0.4, 0.2, 0.1, 0.05, 0];
+const LAND_BLOCK = 64;
+const LAND_BX = Math.ceil(GRID_W / LAND_BLOCK), LAND_BY = Math.ceil(GRID_H / LAND_BLOCK);
+
+class LandShape {
+  constructor(polys) {
+    this.polys = polys;
+    this.cache = new Array(LAND_TOLS.length).fill(null);
+    this.fillKey = ''; this.fill = null;
+    this.strokeKey = ''; this.stroke = null;
+  }
+
+  // Levels are built on first use: simplified rings with their bounds, then the whole outline
+  // and the per-block coastline pieces as Path2D objects, each only when something asks for it.
+  level(l) {
+    let L = this.cache[l];
+    if (L) return L;
+    const tol = LAND_TOLS[l], rings = [];
+    for (const p of this.polys) {
+      for (const r0 of p.rings) {
+        const r = tol ? simplifyFlat(r0, tol) : r0;
+        if (r.length < 6) continue;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let k = 0; k < r.length; k += 2) {
+          const x = r[k], y = r[k + 1];
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        rings.push({ r, x0, y0, x1, y1 });
+      }
+    }
+    L = { tol, rings, allPath: null, blockPaths: new Array(LAND_BX * LAND_BY).fill(undefined) };
+    this.cache[l] = L;
+    return L;
+  }
+
+  all(l) {
+    const L = this.level(l);
+    if (!L.allPath) {
+      const path = new Path2D();
+      for (const g of L.rings) {
+        const r = g.r;
+        path.moveTo(r[0], r[1]);
+        for (let k = 2; k < r.length; k += 2) path.lineTo(r[k], r[k + 1]);
+        path.closePath();
+      }
+      L.allPath = path;
+    }
+    return L.allPath;
+  }
+
+  // Coastline pieces in one block: every segment whose bounds touch the block, consecutive
+  // segments joined into one polyline.
+  block(L, t) {
+    let path = L.blockPaths[t];
+    if (path !== undefined) return path;
+    const bx = t % LAND_BX, by = (t / LAND_BX) | 0;
+    const rx0 = bx * LAND_BLOCK, ry0 = by * LAND_BLOCK, rx1 = rx0 + LAND_BLOCK, ry1 = ry0 + LAND_BLOCK;
+    path = null;
+    for (const g of L.rings) {
+      if (g.x1 < rx0 || g.x0 > rx1 || g.y1 < ry0 || g.y0 > ry1) continue;
+      const r = g.r, n = r.length / 2;
+      let open = false;
+      for (let sgi = 0; sgi < n; sgi++) {
+        const ax = r[sgi * 2], ay = r[sgi * 2 + 1];
+        const j = sgi + 1 < n ? sgi + 1 : 0;
+        const bxx = r[j * 2], byy = r[j * 2 + 1];
+        const hit = !(Math.max(ax, bxx) < rx0 || Math.min(ax, bxx) > rx1 || Math.max(ay, byy) < ry0 || Math.min(ay, byy) > ry1);
+        if (hit) {
+          if (!path) path = new Path2D();
+          if (!open) { path.moveTo(ax, ay); open = true; }
+          path.lineTo(bxx, byy);
+        } else open = false;
+      }
+    }
+    L.blockPaths[t] = path;
+    return path;
+  }
+
+  blockRange(v) {
+    const bx0 = Math.max(0, Math.floor(v.x0 / LAND_BLOCK)), bx1 = Math.min(LAND_BX - 1, Math.floor(v.x1 / LAND_BLOCK));
+    const by0 = Math.max(0, Math.floor(v.y0 / LAND_BLOCK)), by1 = Math.min(LAND_BY - 1, Math.floor(v.y1 / LAND_BLOCK));
+    const whole = (bx1 - bx0 + 1) * (by1 - by0 + 1) >= LAND_BX * LAND_BY * 0.6;
+    return { bx0, bx1, by0, by1, whole };
+  }
+
+  levelFor(pxPerCell) {
+    const want = 1.1 / pxPerCell;
+    for (let l = 0; l < LAND_TOLS.length; l++) if (LAND_TOLS[l] <= want) return l;
+    return LAND_TOLS.length - 1;
+  }
+
+  // Land fill for a view rectangle (in cells) at a level of detail.
+  fillPath(level, v) {
+    const B = this.blockRange(v);
+    if (B.whole) return this.all(level);
+    const key = `${level}:${B.bx0}:${B.bx1}:${B.by0}:${B.by1}`;
+    if (key !== this.fillKey) {
+      const L = this.level(level);
+      const rx0 = B.bx0 * LAND_BLOCK, ry0 = B.by0 * LAND_BLOCK, rx1 = (B.bx1 + 1) * LAND_BLOCK, ry1 = (B.by1 + 1) * LAND_BLOCK;
+      const fill = new Path2D();
+      for (const g of L.rings) {
+        if (g.x1 < rx0 || g.x0 > rx1 || g.y1 < ry0 || g.y0 > ry1) continue;
+        const r = g.r;
+        fill.moveTo(r[0], r[1]);
+        for (let k = 2; k < r.length; k += 2) fill.lineTo(r[k], r[k + 1]);
+        fill.closePath();
+      }
+      this.fillKey = key; this.fill = fill;
+    }
+    return this.fill;
+  }
+
+  // Coastline (open pieces, for stroking) for a rectangle at a level of detail.
+  strokePath(level, v) {
+    const B = this.blockRange(v);
+    if (B.whole) return this.all(level);
+    const key = `${level}:${B.bx0}:${B.bx1}:${B.by0}:${B.by1}`;
+    if (key !== this.strokeKey) {
+      const L = this.level(level), stroke = new Path2D();
+      for (let yy = B.by0; yy <= B.by1; yy++) {
+        for (let xx = B.bx0; xx <= B.bx1; xx++) { const b = this.block(L, yy * LAND_BX + xx); if (b) stroke.addPath(b); }
+      }
+      this.strokeKey = key; this.stroke = stroke;
+    }
+    return this.stroke;
+  }
+}
+
+// World file (see tools/build-world.mjs): countries with their provinces as delta-encoded
+// lon/lat rings, plus the country outlines used for the coastline. Provinces are rasterized
+// onto the grid first; a cell's country is the country of its province.
+export function buildWorld(data) {
+  const q = data.q || 100;
+  const territories = [], provinces = [];
+  const icePolys = [];
+  for (const c of data.countries) {
+    if (c.iso === 'AQ') {
+      for (const p of c.p) icePolys.push(...expandCopies([projectPolygon(p.r.map((r) => decodeRing(r, q)))]));
+      continue;
+    }
+    const t = { name: c.name, iso: c.iso, sov: c.sov || null, polys: [], provinces: [] };
+    const tIdx = territories.length;
+    for (const p of c.p) {
+      const polys = expandCopies([projectPolygon(p.r.map((r) => decodeRing(r, q)))]);
+      t.provinces.push(provinces.length);
+      provinces.push({ id: p.id, name: p.name || null, territory: tIdx, polys, size: 0 });
+      t.polys.push(...polys);
+    }
+    t.centroid = polygonsCentroid(t.polys);
+    territories.push(t);
+  }
+
+  const provOf = new Uint16Array(GRID_N).fill(NO_PROVINCE);
+  const ice = new Uint8Array(GRID_N);
+  provinces.forEach((p, pi) => { for (const poly of p.polys) fillRings(poly.rings, (i) => { provOf[i] = pi; }); });
+  for (const p of icePolys) fillRings(p.rings, (i) => { if (provOf[i] === NO_PROVINCE) ice[i] = 1; });
+  provinces.forEach((p, pi) => { for (const poly of p.polys) walkRings(poly.rings, (i) => { if (provOf[i] === NO_PROVINCE && !ice[i]) provOf[i] = pi; }); });
+  for (const p of icePolys) walkRings(p.rings, (i) => { if (provOf[i] === NO_PROVINCE) ice[i] = 1; });
+
+  // The coastline comes from a second, more detailed map. Cells it draws as land that no province
+  // covers (small islands, and lakes the province map leaves open) join the nearest province, so
+  // nothing shows as an empty outline; unreachable specks near the pole become ice.
+  const landPolys = [];
+  for (const r of data.land) landPolys.push(...expandCopies([projectPolygon([decodeRing(r, q)])]));
+  const wind = new Int8Array(GRID_N);
+  for (const p of landPolys) {
+    const r = p.rings[0];
+    let a = 0;
+    for (let k = 0; k < r.length; k += 2) { const j = (k + 2) % r.length; a += r[k] * r[j + 1] - r[j] * r[k + 1]; }
+    const sg = a > 0 ? 1 : -1;
+    fillRings(p.rings, (i) => { wind[i] += sg; });
+  }
+  {
+    const queue = new Int32Array(GRID_N);
+    let qh = 0, qt = 0;
+    for (let i = 0; i < GRID_N; i++) if (provOf[i] !== NO_PROVINCE) queue[qt++] = i;
+    const orphan = (i) => wind[i] !== 0 && provOf[i] === NO_PROVINCE && !ice[i];
+    while (qh < qt) {
+      const i = queue[qh++], x = i % GRID_W, pv = provOf[i];
+      if (x > 0 && orphan(i - 1)) { provOf[i - 1] = pv; queue[qt++] = i - 1; }
+      if (x < GRID_W - 1 && orphan(i + 1)) { provOf[i + 1] = pv; queue[qt++] = i + 1; }
+      if (i >= GRID_W && orphan(i - GRID_W)) { provOf[i - GRID_W] = pv; queue[qt++] = i - GRID_W; }
+      if (i < GRID_N - GRID_W && orphan(i + GRID_W)) { provOf[i + GRID_W] = pv; queue[qt++] = i + GRID_W; }
+    }
+    const poleY = project(0, -60)[1];
+    for (let i = 0; i < GRID_N; i++) {
+      if (!orphan(i)) continue;
+      const cx = i % GRID_W, cy = (i / GRID_W) | 0;
+      let best = -1, bd = 1e9;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          const x = cx + dx, y = cy + dy;
+          if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) continue;
+          const j = y * GRID_W + x, d = dx * dx + dy * dy;
+          if (d < bd && provOf[j] !== NO_PROVINCE) { bd = d; best = j; }
+        }
+      }
+      if (best >= 0) provOf[i] = provOf[best];
+      else if (cy >= poleY) ice[i] = 1;
+    }
   }
 
   const owner = new Uint16Array(GRID_N).fill(WATER);
-  territories.forEach((t, idx) => { for (const p of t.polys) fillRings(p.rings, (i) => { owner[i] = idx; }); });
-  for (const p of icePolys) fillRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = ICE; });
-  territories.forEach((t, idx) => { for (const p of t.polys) walkRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = idx; }); });
-  for (const p of icePolys) walkRings(p.rings, (i) => { if (owner[i] === WATER) owner[i] = ICE; });
-
+  for (let i = 0; i < GRID_N; i++) {
+    const pi = provOf[i];
+    if (pi !== NO_PROVINCE) owner[i] = provinces[pi].territory;
+    else if (ice[i]) owner[i] = ICE;
+  }
+  // Micro-states and specks of land smaller than a cell still get one cell.
   const counts = new Int32Array(territories.length);
   for (let i = 0; i < GRID_N; i++) if (owner[i] < NATION_LIMIT) counts[owner[i]]++;
   territories.forEach((t, idx) => {
@@ -263,17 +464,30 @@ export function buildWorld(topo) {
     const cx = Math.min(GRID_W - 1, Math.max(0, Math.floor(t.centroid[0])));
     const cy = Math.min(GRID_H - 1, Math.max(0, Math.floor(t.centroid[1])));
     owner[cy * GRID_W + cx] = idx;
+    provOf[cy * GRID_W + cx] = t.provinces[0];
   });
 
-  const landPolys = expandCopies(geometryPolygons(arcs, topo.objects.land).map(projectPolygon));
-  const landPath = new Path2D();
-  for (const p of landPolys) {
-    for (const r of p.rings) {
-      landPath.moveTo(r[0], r[1]);
-      for (let k = 2; k < r.length; k += 2) landPath.lineTo(r[k], r[k + 1]);
-      landPath.closePath();
-    }
+  // Province cell lists (CSR) and adjacency.
+  const P = provinces.length;
+  const provStart = new Int32Array(P + 1);
+  for (let i = 0; i < GRID_N; i++) if (provOf[i] !== NO_PROVINCE) provStart[provOf[i] + 1]++;
+  for (let k = 0; k < P; k++) { provinces[k].size = provStart[k + 1]; provStart[k + 1] += provStart[k]; }
+  const provCells = new Int32Array(provStart[P]);
+  const fillPos = provStart.slice(0, P);
+  for (let i = 0; i < GRID_N; i++) { const pi = provOf[i]; if (pi !== NO_PROVINCE) provCells[fillPos[pi]++] = i; }
+  const adj = provinces.map(() => new Set());
+  for (let i = 0; i < GRID_N; i++) {
+    const a = provOf[i];
+    if (a === NO_PROVINCE) continue;
+    const x = i % GRID_W;
+    if (x < GRID_W - 1) { const b = provOf[i + 1]; if (b !== NO_PROVINCE && b !== a) { adj[a].add(b); adj[b].add(a); } }
+    if (i + GRID_W < GRID_N) { const b = provOf[i + GRID_W]; if (b !== NO_PROVINCE && b !== a) { adj[a].add(b); adj[b].add(a); } }
   }
+  provinces.forEach((p, k) => { p.adj = [...adj[k]]; delete p.polys; });
+
+  const landShape = new LandShape(landPolys);
+  const landPathLo = landShape.all(2);
+  const landPath = landPathLo;
 
   const terrain = buildTerrain(owner);
   const oil = buildOil(owner);
@@ -284,7 +498,7 @@ export function buildWorld(topo) {
     if ((x > 0 && owner[i - 1] === WATER) || (x < GRID_W - 1 && owner[i + 1] === WATER) ||
       (i >= GRID_W && owner[i - GRID_W] === WATER) || (i < GRID_N - GRID_W && owner[i + GRID_W] === WATER)) coastal[i] = 1;
   }
-  return { territories, owner, terrain, coastal, landPath, oil };
+  return { territories, provinces, provOf, provStart, provCells, owner, terrain, coastal, landPath, landPathLo, landShape, oil };
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +755,8 @@ export class MapRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.landPath = world.landPath;
+    this.landPathLo = world.landPathLo || world.landPath;
+    this.landShape = world.landShape || null;
 
     this.pix = document.createElement('canvas');
     this.pix.width = GRID_W; this.pix.height = GRID_H;
@@ -561,6 +777,7 @@ export class MapRenderer {
     this.needsRepaint = true;
 
     this.tilePaths = new Array(TILES_X * TILES_Y).fill(null);
+    this.tileProvPaths = new Array(TILES_X * TILES_Y).fill(null);
     this.tileDirty = new Uint8Array(TILES_X * TILES_Y).fill(1);
     this.selPath = null; this.selDirty = true; this.selBuiltAt = 0;
 
@@ -1012,51 +1229,78 @@ export class MapRenderer {
     x.filter = 'blur(5px)';
     x.strokeStyle = 'rgba(64, 108, 148, 0.55)';
     x.lineWidth = 5;
-    x.stroke(this.landPath);
+    x.stroke(this.landPathLo);
     x.filter = 'blur(1.5px)';
     x.strokeStyle = 'rgba(92, 138, 178, 0.42)';
     x.lineWidth = 1.6;
-    x.stroke(this.landPath);
+    x.stroke(this.landPathLo);
     x.restore();
     this.ocean = c;
   }
 
+  // Nation borders (bold) and province borders inside one nation (fine) for one tile.
   buildTile(t) {
-    const { owner } = this.game;
+    const { owner, provOf } = this.game;
     const tx = t % TILES_X, ty = (t / TILES_X) | 0;
     const x0 = tx * TILE_W, y0 = ty * TILE_H, x1 = x0 + TILE_W, y1 = y0 + TILE_H;
-    const p = new Path2D();
-    let segs = 0;
+    const p = new Path2D(), pp = new Path2D();
+    let segs = 0, psegs = 0;
     for (let x = x0; x < x1; x++) {
       if (x + 1 >= GRID_W) break;
-      let run = -1;
+      let run = -1, prun = -1;
       for (let y = y0; y <= y1; y++) {
-        let edge = false;
+        let edge = false, pedge = false;
         if (y < y1) {
           const i = y * GRID_W + x;
           const a = owner[i], b = owner[i + 1];
           edge = a !== b && a !== WATER && b !== WATER;
+          pedge = !edge && a === b && a < NATION_LIMIT && provOf && provOf[i] !== provOf[i + 1];
         }
         if (edge && run < 0) run = y;
         else if (!edge && run >= 0) { p.moveTo(x + 1, run); p.lineTo(x + 1, y); run = -1; segs++; }
+        if (pedge && prun < 0) prun = y;
+        else if (!pedge && prun >= 0) { pp.moveTo(x + 1, prun); pp.lineTo(x + 1, y); prun = -1; psegs++; }
       }
     }
     for (let y = y0; y < y1; y++) {
       if (y + 1 >= GRID_H) break;
-      let run = -1;
+      let run = -1, prun = -1;
       for (let x = x0; x <= x1; x++) {
-        let edge = false;
+        let edge = false, pedge = false;
         if (x < x1) {
           const i = y * GRID_W + x;
           const a = owner[i], b = owner[i + GRID_W];
           edge = a !== b && a !== WATER && b !== WATER;
+          pedge = !edge && a === b && a < NATION_LIMIT && provOf && provOf[i] !== provOf[i + GRID_W];
         }
         if (edge && run < 0) run = x;
         else if (!edge && run >= 0) { p.moveTo(run, y + 1); p.lineTo(x, y + 1); run = -1; segs++; }
+        if (pedge && prun < 0) prun = x;
+        else if (!pedge && prun >= 0) { pp.moveTo(prun, y + 1); pp.lineTo(x, y + 1); prun = -1; psegs++; }
       }
     }
     this.tilePaths[t] = segs ? p : null;
+    this.tileProvPaths[t] = psegs ? pp : null;
     this.tileDirty[t] = 0;
+  }
+
+  // Outline of one province (the one last tapped), drawn as a light inner line.
+  highlightProvince(pv) {
+    const g = this.game;
+    this.provHi = -1; this.provHiPath = null;
+    if (pv == null || pv < 0 || !g.provOf || pv >= g.provinces.length) return;
+    const { provOf, provCells, provStart } = g;
+    const p = new Path2D();
+    for (let k = provStart[pv]; k < provStart[pv + 1]; k++) {
+      const i = provCells[k], x = i % GRID_W, y = (i / GRID_W) | 0;
+      if (x === 0 || provOf[i - 1] !== pv) { p.moveTo(x, y); p.lineTo(x, y + 1); }
+      if (x === GRID_W - 1 || provOf[i + 1] !== pv) { p.moveTo(x + 1, y); p.lineTo(x + 1, y + 1); }
+      if (y === 0 || provOf[i - GRID_W] !== pv) { p.moveTo(x, y); p.lineTo(x + 1, y); }
+      if (y === GRID_H - 1 || provOf[i + GRID_W] !== pv) { p.moveTo(x, y + 1); p.lineTo(x + 1, y + 1); }
+    }
+    this.provHi = pv;
+    this.provHiPath = p;
+    this.provHiAt = performance.now();
   }
 
   buildSelection() {
@@ -1185,7 +1429,7 @@ export class MapRenderer {
     const tw = m.measureText(text).width;
     const lw = Math.max(2.2, px * 0.2);
     const fh = nation ? Math.max(5, Math.round(px * 0.86)) : 0;
-    const fw = nation ? Math.round(fh * 1.5) : 0;
+    const fw = nation ? Math.round(fh * Math.min(2.6, Math.max(0.8, flagAspect(nation)))) : 0;
     const gap = nation ? Math.max(3, px * 0.3) : 0;
     const w = Math.ceil(tw + lw * 2 + 4 + fw + gap), h = Math.ceil(Math.max(px * 1.35, fh + 4) + lw * 2);
     const c = document.createElement('canvas');
@@ -1198,7 +1442,7 @@ export class MapRenderer {
       const fx = Math.round(left);
       x.save();
       x.translate(fx, fy);
-      paintFlag(x, flagSpec(nation), fw, fh);
+      paintNationFlag(x, nation, fw, fh);
       x.restore();
       x.lineWidth = Math.max(1.2, px * 0.09);
       x.strokeStyle = 'rgba(0,0,0,0.95)';
@@ -1261,7 +1505,7 @@ export class MapRenderer {
   drawMiniFlag(ctx, n, px) {
     const fh = Math.min(10, Math.round(px * 1.3));
     if (fh < 5) return false;
-    const fw = Math.round(fh * 1.5);
+    const fw = Math.round(fh * Math.min(2.6, Math.max(0.8, flagAspect(n))));
     const [sx, sy] = this.worldToScreen(n.label.x, n.label.y);
     if (sx < -fw || sy < -fh || sx > this.vw + fw || sy > this.vh + fh) return false;
     const dpr = this.dpr;
@@ -1285,10 +1529,23 @@ export class MapRenderer {
     const r = Math.min(5.5, 2.6 + s * 0.18);
     const p = new Path2D();
     const names = [];
+    // Bigger nations first; a small nation's star is left out where it would crowd another one,
+    // and micro-states only get theirs once you zoom in.
+    const minCells = s < 4 ? 5 : s < 7 ? 2 : 0;
+    const cand = [];
     for (const n of g.nations) {
-      if (!n.alive || n.capital < 0) continue;
+      if (!n.alive || n.capital < 0 || n.cells < minCells) continue;
       const [sx, sy] = this.worldToScreen((n.capital % GRID_W) + 0.5, ((n.capital / GRID_W) | 0) + 0.5);
       if (sx < -10 || sy < -10 || sx > this.vw + 10 || sy > this.vh + 10) continue;
+      cand.push([n.cells, sx, sy, n]);
+    }
+    cand.sort((a, b) => b[0] - a[0]);
+    const placed = [], gap = r * 2.6;
+    for (const [, sx, sy, n] of cand) {
+      let clash = false;
+      for (const q of placed) if (Math.abs(q[0] - sx) < gap && Math.abs(q[1] - sy) < gap) { clash = true; break; }
+      if (clash) continue;
+      placed.push([sx, sy]);
       for (let k = 0; k < 10; k++) {
         const a = -Math.PI / 2 + (k * Math.PI) / 5;
         const rr = k % 2 ? r * 0.45 : r;
@@ -1309,11 +1566,20 @@ export class MapRenderer {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3;
+      // Names in the same order as the stars (biggest nation first); one that would overlap a
+      // name already placed is left out.
+      const boxes = [], shown = [];
       for (const [x, y, t] of names) {
-        ctx.strokeText(t, x + r + 3, y);
+        const w = ctx.measureText(t).width, bx = x + r + 2, by = y - 7;
+        let hit = false;
+        for (const q of boxes) if (bx < q[0] + q[2] && bx + w + 2 > q[0] && by < q[1] + 14 && by + 14 > q[1]) { hit = true; break; }
+        if (hit) continue;
+        boxes.push([bx, by, w + 2]);
+        shown.push([x, y, t]);
       }
+      for (const [x, y, t] of shown) ctx.strokeText(t, x + r + 3, y);
       ctx.fillStyle = '#f4f1e8';
-      for (const [x, y, t] of names) ctx.fillText(t, x + r + 3, y);
+      for (const [x, y, t] of shown) ctx.fillText(t, x + r + 3, y);
     }
   }
 
@@ -1379,8 +1645,11 @@ export class MapRenderer {
 
     if (this.mode === 'flags') this.updateFlagLayer(time, tx0, ty0, tx1, ty1);
 
+    const pxPerCell = s * this.dpr;
+    const land = this.landShape ? this.landShape.fillPath(this.landShape.levelFor(pxPerCell), v) : this.landPath;
+    if (s !== this.prevScale) { this.prevScale = s; this.scaleChangedAt = time; }
     ctx.save();
-    ctx.clip(this.landPath, 'evenodd');
+    ctx.clip(land, 'nonzero');
     if (this.mode === 'flags' && this.flag) {
       // Near its native 3 px per cell the layer is drawn unfiltered (crisp and cheap); only a
       // strong downscale (low render resolution) is filtered to keep stars and stripes clean.
@@ -1393,6 +1662,18 @@ export class MapRenderer {
     }
     this.drawCaptureFlash(ctx, v);
     ctx.lineCap = 'square';
+    // Province borders fade in as you zoom; they never compete with the bold nation borders.
+    if (s >= 2.2) {
+      const pa = Math.min(1, (s - 2.2) / 2.4);
+      ctx.lineWidth = Math.max(0.45, Math.min(0.85, s * 0.12)) / s;
+      ctx.strokeStyle = `rgba(10, 12, 14, ${(0.2 * pa).toFixed(3)})`;
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          const pp = this.tileProvPaths[ty * TILES_X + tx];
+          if (pp) ctx.stroke(pp);
+        }
+      }
+    }
     ctx.lineWidth = Math.max(0.55, Math.min(1.5, s * 0.42)) / s;
     ctx.strokeStyle = 'rgba(6, 8, 10, 0.92)';
     for (let ty = ty0; ty <= ty1; ty++) {
@@ -1400,6 +1681,16 @@ export class MapRenderer {
         const p = this.tilePaths[ty * TILES_X + tx];
         if (p) ctx.stroke(p);
       }
+    }
+    if (this.provHiPath) {
+      const fade = Math.min(1, (time - this.provHiAt) / 180);
+      ctx.lineCap = 'square';
+      ctx.setLineDash([2.2 / s, 2.6 / s]);
+      ctx.lineDashOffset = -time / 90 / s;
+      ctx.strokeStyle = `rgba(255, 246, 214, ${(0.85 * fade).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, Math.min(2, s * 0.32)) / s;
+      ctx.stroke(this.provHiPath);
+      ctx.setLineDash([]);
     }
     if (this.selPath) {
       const pulse = 0.72 + 0.28 * Math.sin(time / 260);
@@ -1410,10 +1701,7 @@ export class MapRenderer {
     }
     ctx.restore();
 
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(0.8, Math.min(1.5, s * 0.55)) / s;
-    ctx.strokeStyle = '#05080b';
-    ctx.stroke(this.landPath);
+    this.drawCoast(ctx, time);
     ctx.restore();
 
     for (const layer of this.layers) if (layer.z < 50) layer.render(ctx, v);
@@ -1427,6 +1715,72 @@ export class MapRenderer {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
       this.flashA *= Math.exp(-frameDt / 170);
     } else this.flashA = 0;
+  }
+
+  // The coastline is stroked into a screen-sized cache with a margin for panning, and redrawn
+  // only when the camera zooms (once the zoom settles, or after a large change) or pans past the
+  // margin. In between it is blitted pixel-aligned, or scaled smoothly while a zoom is under way.
+  drawCoast(ctx, time) {
+    const c = this.cam, d = this.dpr, k = c.scale * d;
+    if (!this.landShape) {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(0.8, Math.min(1.5, c.scale * 0.55)) / c.scale;
+      ctx.strokeStyle = '#05080b';
+      ctx.stroke(this.landPath);
+      return;
+    }
+    const W = Math.ceil(this.canvas.width * 1.3), H = Math.ceil(this.canvas.height * 1.3);
+    let cc = this.coastCache;
+    if (!cc || cc.canvas.width !== W || cc.canvas.height !== H) {
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      cc = this.coastCache = { canvas: cv, ctx: cv.getContext('2d'), k: 0, cx: 0, cy: 0 };
+    }
+    const ratio = cc.k ? k / cc.k : 0;
+    const hw = this.canvas.width / 2 / k + 2 / k, hh = this.canvas.height / 2 / k + 2 / k;
+    const cw = W / 2 / (cc.k || 1), ch = H / 2 / (cc.k || 1);
+    const inside = cc.k && c.x - hw >= cc.cx - cw && c.x + hw <= cc.cx + cw && c.y - hh >= cc.cy - ch && c.y + hh <= cc.cy + ch;
+    const settled = time - (this.scaleChangedAt || 0) > 140;
+    if (!inside || ratio < 0.8 || ratio > 1.25 || (Math.abs(ratio - 1) > 1e-6 && settled)) this.renderCoastCache(cc, k, W, H);
+    const S = cc.k, x0 = cc.cx - W / 2 / S, y0 = cc.cy - H / 2 / S;
+    if (Math.abs(k / S - 1) <= 1e-6) {
+      const tx = (this.vw / 2 - c.x * c.scale + this.shakeX) * d, ty = (this.vh / 2 - c.y * c.scale + this.shakeY) * d;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cc.canvas, Math.round(x0 * k + tx), Math.round(y0 * k + ty));
+      this.applyWorldTransform(ctx);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(cc.canvas, x0, y0, W / S, H / S);
+    }
+  }
+
+  renderCoastCache(cc, k, W, H) {
+    const c = this.cam, x = cc.ctx;
+    cc.k = k; cc.cx = c.x; cc.cy = c.y;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, W, H);
+    x.setTransform(k, 0, 0, k, W / 2 - c.x * k, H / 2 - c.y * k);
+    const rect = { x0: c.x - W / 2 / k, x1: c.x + W / 2 / k, y0: c.y - H / 2 / k, y1: c.y + H / 2 / k };
+    const coast = this.landShape.strokePath(this.landShape.levelFor(k), rect);
+    const px = Math.max(0.8, Math.min(1.5, c.scale * 0.55)) * this.dpr;
+    x.strokeStyle = '#05080b';
+    if (px <= 2.4) {
+      // Thin coasts as three offset one-pixel lines: the hairline path is far cheaper to draw.
+      const u = 1 / k, o = Math.min(0.75, (px - 1) * 0.6) * u;
+      x.lineWidth = u;
+      x.stroke(coast);
+      if (o > 0.05 * u) {
+        x.translate(o, 0); x.stroke(coast);
+        x.translate(-o, o); x.stroke(coast);
+      }
+    } else {
+      x.lineJoin = 'round';
+      x.lineCap = 'round';
+      x.lineWidth = px / k;
+      x.stroke(coast);
+    }
   }
 
   addLayer(z, render) {

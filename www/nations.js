@@ -33,14 +33,24 @@ const DISPLAY_NAMES = {
   'Bosnia and Herz.': 'Bosnia and Herzegovina', 'Dominican Rep.': 'Dominican Republic', 'Eq. Guinea': 'Equatorial Guinea',
   'S. Sudan': 'South Sudan', 'W. Sahara': 'Western Sahara', 'N. Cyprus': 'Northern Cyprus', 'Solomon Is.': 'Solomon Islands',
   'Falkland Is.': 'Falkland Islands', 'Fr. S. Antarctic Lands': 'Kerguelen', 'Macedonia': 'North Macedonia', 'eSwatini': 'Eswatini',
+  'Saint Helena, Ascension and Tristan da Cunha': 'Saint Helena', 'South Georgia and the South Sandwich Islands': 'South Georgia',
+  'Bonaire, Sint Eustatius and Saba': 'Caribbean Netherlands', 'Virgin Islands (U.S.)': 'U.S. Virgin Islands',
+  'Saint Barthelemy': 'Saint Barthélemy', 'St Martin': 'Saint Martin', 'Reunion': 'Réunion', 'Sao Tome and Principe': 'São Tomé and Príncipe',
 };
 const SHORT_NAMES = {
   'Central African Rep.': 'Central Africa', 'Bosnia and Herz.': 'Bosnia', 'United Arab Emirates': 'UAE',
   'Trinidad and Tobago': 'Trinidad', 'Dominican Rep.': 'Dominican Rep.', 'Papua New Guinea': 'Papua', 'Equatorial Guinea': 'Eq. Guinea',
   'Eq. Guinea': 'Eq. Guinea', 'N. Cyprus': 'N. Cyprus', 'Western Sahara': 'W. Sahara', 'W. Sahara': 'W. Sahara',
   'Macedonia': 'Macedonia', 'Solomon Is.': 'Solomon Is.', 'S. Sudan': 'South Sudan', 'Dem. Rep. Congo': 'DR Congo',
+  'Antigua and Barbuda': 'Antigua', 'Saint Kitts and Nevis': 'St Kitts', 'Saint Vincent and the Grenadines': 'St Vincent',
+  'Saint Lucia': 'St Lucia', 'Sao Tome and Principe': 'São Tomé', 'Marshall Islands': 'Marshall Is.', 'Liechtenstein': 'Liechtenstein',
+  'Saint Helena, Ascension and Tristan da Cunha': 'St Helena', 'South Georgia and the South Sandwich Islands': 'S. Georgia',
+  'Bonaire, Sint Eustatius and Saba': 'Bonaire', 'Virgin Islands (U.S.)': 'US Virgin Is.', 'British Virgin Islands': 'BVI',
+  'Turks and Caicos Islands': 'Turks & Caicos', 'Northern Mariana Islands': 'N. Marianas', 'Saint Pierre and Miquelon': 'St Pierre',
+  'Wallis and Futuna': 'Wallis', 'French Polynesia': 'Fr. Polynesia',
 };
-// Overseas dependencies start as part of their sovereign (they can later revolt free).
+// Overseas dependencies start as part of their sovereign (they can later revolt free). The world
+// file carries the sovereign's ISO code for each dependency; this table covers older names.
 const DEPENDENCIES = {
   'Greenland': 'Denmark', 'Puerto Rico': 'United States of America', 'New Caledonia': 'France',
   'Falkland Is.': 'United Kingdom', 'Fr. S. Antarctic Lands': 'France',
@@ -105,6 +115,19 @@ const CAPITALS = {
   'Uganda': ['Kampala', 0.35, 32.58], 'Rwanda': ['Kigali', -1.95, 30.06], 'Bosnia and Herz.': ['Sarajevo', 43.86, 18.41],
   'Macedonia': ['Skopje', 42.0, 21.43], 'Serbia': ['Belgrade', 44.79, 20.45], 'Montenegro': ['Podgorica', 42.43, 19.26],
   'Kosovo': ['Pristina', 42.66, 21.17], 'Trinidad and Tobago': ['Port of Spain', 10.65, -61.52], 'S. Sudan': ['Juba', 4.86, 31.57],
+  'Andorra': ['Andorra la Vella', 42.51, 1.52], 'Antigua and Barbuda': ["St. John's", 17.12, -61.85], 'Barbados': ['Bridgetown', 13.1, -59.62],
+  'Bahrain': ['Manama', 26.23, 50.59], 'Cabo Verde': ['Praia', 14.93, -23.51], 'Dominica': ['Roseau', 15.3, -61.39],
+  'Micronesia': ['Palikir', 6.92, 158.16], 'Grenada': ["St. George's", 12.05, -61.75], 'Kiribati': ['South Tarawa', 1.33, 172.98],
+  'Comoros': ['Moroni', -11.7, 43.26], 'Saint Kitts and Nevis': ['Basseterre', 17.3, -62.72], 'Saint Lucia': ['Castries', 14.01, -60.99],
+  'Liechtenstein': ['Vaduz', 47.14, 9.52], 'Monaco': ['Monaco', 43.73, 7.42], 'Marshall Islands': ['Majuro', 7.09, 171.38],
+  'Malta': ['Valletta', 35.9, 14.51], 'Mauritius': ['Port Louis', -20.16, 57.5], 'Maldives': ['Malé', 4.18, 73.51],
+  'Nauru': ['Yaren', -0.55, 166.92], 'Palau': ['Ngerulmud', 7.5, 134.62], 'Seychelles': ['Victoria', -4.62, 55.45],
+  'Singapore': ['Singapore', 1.29, 103.85], 'Sao Tome and Principe': ['São Tomé', 0.34, 6.73], 'Tonga': ["Nuku'alofa", -21.14, -175.2],
+  'Tuvalu': ['Funafuti', -8.52, 179.2], 'Saint Vincent and the Grenadines': ['Kingstown', 13.16, -61.23], 'Samoa': ['Apia', -13.83, -171.76],
+  'Greenland': ['Nuuk', 64.18, -51.69], 'Puerto Rico': ['San Juan', 18.47, -66.11], 'New Caledonia': ['Nouméa', -22.27, 166.44],
+  'Falkland Is.': ['Stanley', -51.7, -57.85], 'French Guiana': ['Cayenne', 4.92, -52.31], 'Faroe Islands': ['Tórshavn', 62.01, -6.77],
+  'French Polynesia': ['Papeete', -17.54, -149.57], 'Reunion': ['Saint-Denis', -20.88, 55.45], 'Guadeloupe': ['Basse-Terre', 16.0, -61.73],
+  'Martinique': ['Fort-de-France', 14.6, -61.07], 'Bermuda': ['Hamilton', 32.29, -64.78], 'Guam': ['Hagåtña', 13.48, 144.75],
 };
 // Muted cartographic colours for the big players; everything else is graph-coloured.
 const COLOR_HINTS = {
@@ -181,7 +204,7 @@ function pickDistinct(game, avoid, rng, bias = null) {
 export function newNation(game, props) {
   const n = {
     id: game.nations.length,
-    name: props.name, short: props.short || props.name, territory: props.territory || null,
+    name: props.name, short: props.short || props.name, territory: props.territory || null, iso: props.iso || null,
     color: props.color || [150, 150, 150], flag: props.flag || null,
     capital: -1, capitalName: '', capInfo: props.capInfo || null, homeCapital: -1,
     cells: 0, coreCells: 0, peakCells: 0, homeSize: 0, foundCells: 0,
@@ -234,19 +257,24 @@ export function recomputeMax(n) {
 export function createNations(game, world) {
   const { owner } = game;
   const byName = new Map();
+  const byIso = new Map();
   world.territories.forEach((t) => {
     const n = newNation(game, {
       name: DISPLAY_NAMES[t.name] || t.name,
       short: SHORT_NAMES[t.name] || DISPLAY_NAMES[t.name] || t.name,
-      territory: t.name, flag: FLAG_SPECS[t.name] || null, capInfo: CAPITALS[t.name] || null,
+      territory: t.name, iso: t.iso || null, flag: FLAG_SPECS[t.name] || null, capInfo: CAPITALS[t.name] || null,
     });
     byName.set(t.name, n);
+    if (t.iso) byIso.set(t.iso, n);
   });
-  for (const [dep, sov] of Object.entries(DEPENDENCIES)) {
-    const d = byName.get(dep), s = byName.get(sov);
-    if (!d || !s) continue;
-    for (let i = 0; i < GRID_N; i++) if (owner[i] === d.id) owner[i] = s.id;
-    d.alive = false;
+  const merge = new Map();
+  world.territories.forEach((t) => {
+    const s = (t.sov && byIso.get(t.sov)) || (DEPENDENCIES[t.name] && byName.get(DEPENDENCIES[t.name]));
+    if (s && s.territory !== t.name) merge.set(byName.get(t.name).id, s.id);
+  });
+  if (merge.size) {
+    for (let i = 0; i < GRID_N; i++) { const m = merge.get(owner[i]); if (m !== undefined) owner[i] = m; }
+    for (const id of merge.keys()) game.nations[id].alive = false;
   }
   recount(game);
   for (const n of game.nations) {
@@ -774,6 +802,58 @@ export function liberate(game, parent, territoryId, opts = {}) {
   return true;
 }
 
+// A block of whole provinces held by n, grown from a seed cell's province through neighbouring
+// provinces (nearest first) until it holds about `target` of n's cells. Provinces containing a
+// cell in `avoid` are skipped. Falls back to plain cell flooding where there are no provinces,
+// or when the seed province alone is far too big for the job.
+function provinceRegion(game, n, seed, target, avoid = []) {
+  const { owner, provOf, provinces, provStart, provCells } = game;
+  const flood = (start, limit, allow) => {
+    const region = [], seen = new Set([start]), q = [start];
+    for (let h = 0; h < q.length && region.length < limit; h++) {
+      const i = q[h];
+      if (avoid.includes(i)) continue;
+      region.push(i);
+      const x = i % GRID_W;
+      for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
+        if (j < 0 || j >= GRID_N || seen.has(j) || owner[j] !== n.id || (allow && !allow(j))) continue;
+        seen.add(j); q.push(j);
+      }
+    }
+    return region;
+  };
+  if (!provOf || provOf[seed] === 0xffff) return flood(seed, target, null);
+  const held = (pv) => (game.provTally ? game.provTally[pv].get(n.id) || 0 : 0);
+  const blocked = new Set();
+  for (const c of avoid) if (c >= 0 && provOf[c] !== 0xffff) blocked.add(provOf[c]);
+  const p0 = provOf[seed];
+  if (held(p0) > Math.max(target * 1.8, n.cells * 0.5)) return flood(seed, target, (j) => provOf[j] === p0);
+  const sx = seed % GRID_W, sy = (seed / GRID_W) | 0;
+  const pick = [], inSet = new Set([p0]), frontier = [p0];
+  let total = 0;
+  while (frontier.length && total < target) {
+    // Nearest frontier province to the seed (by its first held cell).
+    let bi = 0, bd = Infinity;
+    for (let k = 0; k < frontier.length; k++) {
+      const pv = frontier[k];
+      let c = -1;
+      for (let m = provStart[pv]; m < provStart[pv + 1]; m++) if (owner[provCells[m]] === n.id) { c = provCells[m]; break; }
+      const d = c < 0 ? Infinity : ((c % GRID_W) - sx) ** 2 + (((c / GRID_W) | 0) - sy) ** 2;
+      if (d < bd) { bd = d; bi = k; }
+    }
+    const pv = frontier.splice(bi, 1)[0];
+    const h = held(pv);
+    if (!h || blocked.has(pv)) continue;
+    if (total > 0 && total + h > target * 1.6) continue;
+    pick.push(pv);
+    total += h;
+    for (const q of provinces[pv].adj) if (!inSet.has(q) && held(q)) { inSet.add(q); frontier.push(q); }
+  }
+  const region = [];
+  for (const pv of pick) for (let m = provStart[pv]; m < provStart[pv + 1]; m++) { const c = provCells[m]; if (owner[c] === n.id) region.push(c); }
+  return region;
+}
+
 function rebelName(game, n, dir) {
   const S = n.short;
   const opts = [`Free ${S}`, `${dir} ${S}`, `${S} Republic`, `People's Republic of ${S}`, `${dir} ${S} Republic`,
@@ -792,27 +872,26 @@ export function civilWar(game, n, opts = {}) {
   for (let i = 0; i < GRID_N; i++) if (owner[i] === n.id) cells.push(i);
   if (cells.length < 8) return false;
   const capX = n.capital >= 0 ? n.capital % GRID_W : 0, capY = n.capital >= 0 ? (n.capital / GRID_W) | 0 : 0;
-  let seed = cells[0], far = -1;
+  const cand = [];
   for (let k = 0; k < 70; k++) {
     const c = cells[Math.floor(game.rng() * cells.length)];
-    const d = (c % GRID_W - capX) ** 2 + (((c / GRID_W) | 0) - capY) ** 2;
-    if (d > far) { far = d; seed = c; }
+    cand.push([(c % GRID_W - capX) ** 2 + (((c / GRID_W) | 0) - capY) ** 2, c]);
   }
+  cand.sort((a, b) => b[0] - a[0]);
   const target = Math.max(4, Math.floor(n.cells * (0.15 + game.rng() * 0.13)));
-  const region = [];
-  const seen = new Set([seed]);
-  const q = [seed];
-  while (q.length && region.length < target) {
-    const i = q.shift();
-    if (i === n.capital) continue;
-    region.push(i);
-    const x = i % GRID_W;
-    for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
-      if (j < 0 || j >= GRID_N || seen.has(j) || owner[j] !== n.id) continue;
-      seen.add(j); q.push(j);
-    }
+  // Rebels rise far from the capital and take whole provinces, never the capital's own. A seed on
+  // a small island yields too little, so a few far-off seeds are tried and the best fit is kept.
+  let region = [], tried = 0;
+  const seen = new Set();
+  for (const [, c] of cand) {
+    const key = game.provOf ? game.provOf[c] : c;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const r = provinceRegion(game, n, c, target, [n.capital]);
+    if (r.length <= n.cells * 0.6 && Math.abs(r.length - target) < Math.abs(region.length - target)) region = r;
+    if (region.length >= target * 0.6 || ++tried >= 10) break;
   }
-  if (region.length < 3) return false;
+  if (region.length < 3 || region.length > n.cells * 0.6) return false;
   let rx = 0, ry = 0;
   for (const i of region) { rx += i % GRID_W; ry += (i / GRID_W) | 0; }
   rx /= region.length; ry /= region.length;
@@ -925,9 +1004,16 @@ function processCapitalFall(game, loserId, winnerId) {
     return;
   }
   log(game, `${capName} falls to ${W.name}! ${L.name} is collapsing`, 'collapse', [L.id, W.id]);
-  const R = Math.max(5, Math.sqrt(L.cells) * 0.5);
-  const R2 = R * R;
-  transferCells(game, L.id, W.id, (i) => ((i % GRID_W) + 0.5 - cx) ** 2 + (((i / GRID_W) | 0) + 0.5 - cy) ** 2 <= R2);
+  if (game.provOf && L.capital >= 0) {
+    // The capital region goes over as whole provinces around the fallen capital.
+    const target = Math.max(20, Math.round(L.cells * 0.35));
+    const region = new Set(provinceRegion(game, L, L.capital, target));
+    transferCells(game, L.id, W.id, (i) => region.has(i));
+  } else {
+    const R = Math.max(5, Math.sqrt(L.cells) * 0.5);
+    const R2 = R * R;
+    transferCells(game, L.id, W.id, (i) => ((i % GRID_W) + 0.5 - cx) ** 2 + (((i / GRID_W) | 0) + 0.5 - cy) ** 2 <= R2);
+  }
   if (!L.alive || L.cells === 0) return;
   relocateCapital(game, L);
   L.stability = Math.max(0, L.stability - 30);

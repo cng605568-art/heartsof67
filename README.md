@@ -22,7 +22,7 @@ capitals (draining Gold, Oil and Stability, leaving smoking craters). Paratroope
 near capitals and must link up with the main front before their supplies run out, or surrender.
 New Air map mode and God-Mode **Order bombing raid** and **Drop paratroopers** tools.
 
-**Phase 4 (this version adds):** puppet states, peace treaties, tech eras and nuclear weapons.
+**Phase 4:** puppet states, peace treaties, tech eras and nuclear weapons.
 Beaten nations can become Puppets instead of being annexed: they keep their land and colour, pay 35% of their
 income to the overlord, follow it into every war and may rise up for independence. Long bloody stalemates end in
 a named treaty that freezes the front line, so 30 to 50+ nations stay alive. Nations that grow too big trigger
@@ -44,7 +44,7 @@ them in the direction of the push. Every country now has its national flag, draw
 and stretches it as the empire grows, and **Flag badges** keeps the classic colours with a crisp flag
 beside every country name. Rebels and spawned countries get a flag generated from their colour.
 
-**World Settings (this version adds):** a sliders button in the top-left corner opens the World Settings
+**World Settings:** a sliders button in the top-left corner opens the World Settings
 sheet, usable before you press Start and live during a game. Every rule applies instantly and is saved
 on the phone: AI war declarations, alliances and coalitions, puppet states, peace treaties (off = wars end
 only in unconditional surrender), revolts and revolt frequency, naval invasions, air warfare, paratroopers,
@@ -52,6 +52,21 @@ nuclear weapons, tech progression, starting era, combat speed, terrain impact, s
 (cut-off pockets weaken and surrender), resource income and the map style. Quick presets: **Classic Ages of
 Conflict**, **Peaceful Sandbox (No AI Wars)** and **Total World War**, plus **Reset to defaults**. God Mode
 tools always work, whatever the rules.
+
+**New map, provinces and real flags (this version adds):** the world now comes from the
+[SVG World Map](https://github.com/raphaellepuschitz/SVG-World-Map) province layer: 236 countries and
+territories and about 3,300 provinces, converted once to the game grid, with a detailed coastline (lakes such
+as the Caspian, the Great Lakes and Lake Victoria stay open water). Overseas territories start as part of
+their parent country and can revolt free later. Province borders fade in as you zoom; tap a country to
+outline the province you tapped and see its name (where the map names it) in the inspector. Provinces
+matter in war: take 60% of a province (adjustable under **World Settings → Province surrender**, 100% turns
+it off) and the rest of it surrenders, rolling over in a short wave. Civil wars break away whole provinces,
+and a fallen capital takes its surrounding provinces with it. Flags are now the real national flags from
+[country-flags](https://github.com/hampusborgos/country-flags), bundled offline in `www/flags/` and shown in
+their true proportions on badges and in the HUD; the hand-drawn flags remain for rebels, new countries,
+Somaliland and Northern Cyprus. In God Mode, tap the flag in a country's editor (or the **Flag** row) to
+give it any flag, its own flag back, or one drawn from its colour. The picker is built to take more flag
+sets later (historical flags for early eras and rebels).
 
 ## Get the APK
 
@@ -82,10 +97,25 @@ then open http://localhost:8080. Space = start/pause, 1–4 = speed.
 | `www/animations.js` | Smooth front curves, chevrons, effects, ships, planes, contrails, routes, craters, parachutes, missiles, mushroom clouds |
 | `www/ui.js` | Touch input, HUD, God-Mode tools, drawer, editor |
 | `www/settings.js` | World Settings: simulation rules, presets, saved on the device |
-| `www/flags.js` | Procedural national flags for every country (map textures, badges, HUD images) |
-| `www/world-110m.json` | Offline world map |
+| `www/flags.js` | Real flag loading (bundled SVGs), drawn stand-in flags, map textures, badges, HUD images |
+| `www/flags/` | Bundled national flag SVGs and `manifest.json` (names, proportions, flag sets) |
+| `www/world.json` | Offline world: countries, provinces and coastline as lon/lat rings |
+| `tools/build-world.mjs` | Rebuilds `www/world.json` from a checkout of SVG World Map |
+| `tools/build-flags.mjs` | Rebuilds `www/flags/` from a checkout of country-flags |
+
+To rebuild the data (not needed for normal builds):
+
+```
+cd tools && npm install
+node build-world.mjs /path/to/SVG-World-Map/src ../www/world.json
+node build-flags.mjs /path/to/country-flags ../www/flags
+```
 
 ## Credits
 
-Map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain) via
-[world-atlas](https://github.com/topojson/world-atlas) © Mike Bostock, ISC licence.
+Map: [SVG World Map](https://github.com/raphaellepuschitz/SVG-World-Map) © Raphael Lepuschitz, MIT licence,
+based on the Wikimedia Commons *Blank Map World* family. Province names from ISO 3166-2 via
+[country-region-data](https://github.com/country-regions/country-region-data) (MIT).
+Flags: [country-flags](https://github.com/hampusborgos/country-flags) by Hampus Nilsson (public domain).
+`tools/world-110m.json` (only used by the build tool to keep older country names): [Natural Earth](https://www.naturalearthdata.com/)
+(public domain) via [world-atlas](https://github.com/topojson/world-atlas) © Mike Bostock, ISC licence.
