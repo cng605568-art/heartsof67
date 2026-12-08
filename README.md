@@ -143,10 +143,10 @@ offers two modes:
     hand-written trees of 55 to 57 focuses, each with its own economy, science and armed forces
     branches and three alternative governments. The other fifty countries of 1936, from Tannu
     Tuva to Uruguay, have hand-written trees of their own (33 to 43 focuses) with their economy,
-    science, armed forces and at least one alternative government. Fifty countries that can be
-    released during the game, from Ukraine, Korea and Egypt to Andorra, Kuwait and Timor, have
-    hand-written trees too (25 to 38 focuses); the rest still start from a short tree and the
-    shared army, air, navy and government programmes.
+    science, armed forces and at least one alternative government. All 127 countries that can be
+    released during the game, from Ukraine, Korea and Egypt to Andorra, Nigeria, Jamaica and Palau,
+    have hand-written trees of their own too (25 to 38 focuses), so every one of the 209 countries
+    has a unique tree and no focus name is shared between two countries.
   - **Industry**: civilian and military factories and dockyards, building slots, infrastructure,
     forts, air and naval bases, refineries; construction queues; production lines with efficiency;
     resources and weekly trade.

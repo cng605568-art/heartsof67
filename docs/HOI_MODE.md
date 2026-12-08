@@ -61,12 +61,11 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 
 - `hoi/data/regions.js`: historical states cut out of the modern map (Sudetenland, Memel, Danzig
   and the Corridor, Bessarabia, Northern Transylvania, Hatay...) so demands and treaties move them.
-- `hoi/data/focus/`: one hand-written tree per country of 1936, in `major/` (the seven great
-  powers), `regional/` (25 regional powers) and `minor/` (the other 50), and one per country
-  released during the game in `released/` (50 so far: Europe, the Caucasus, Central Asia, the
-  Middle East and East and South Asia). `more.js` gives the remaining releasable countries a
-  starter tree from `starter.js` plus the shared programmes of `small.js` until their own tree is
-  written; `lib.js` holds `F()`.
+- `hoi/data/focus/`: one hand-written tree per country, in `major/` (the seven great
+  powers), `regional/` (25 regional powers), `minor/` (the other 50) and `released/` (the 127
+  countries that can be released during the game). Every country has its own hand-written tree,
+  marked `unique`; `index.js` assembles them and `lib.js` holds `F()`. There are no shared
+  templates any more.
 
 ## Progress
 
@@ -105,4 +104,10 @@ files are used. Historical facts (borders, leaders, events) follow real history.
    Syria, Croatia, Slovakia, Serbia, Bengal, Burma) and 25 to 29 for the 35 small ones, from
    Moldova and Georgia to Brunei and Timor. Each has its founding and independence branch, its own
    economy, science and armed forces, and two alternative governments.
-6. [ ] Unique trees for the new countries of Africa, the Americas and Oceania; final checks.
+6. [x] Unique trees for the new countries of Africa, the Americas and Oceania: 77 more trees in
+   `data/focus/released/`, 35 to 36 focuses for the twelve large ones (Algeria, Morocco, Nigeria,
+   the Congo, the Sudan, Kenya, Angola, Mozambique, Madagascar, Southern Rhodesia, Tanganyika and
+   the Gold Coast) and 25 for the rest, from Tunisia and Senegal to Fiji, Palau and Suriname. The
+   starter trees and shared programmes (`starter.js`, `small.js`, `more.js`) are deleted. All 209
+   countries now have a unique tree (7,472 focuses, every name used by one country only) and
+   `node tools/check-trees.mjs --strict` passes.
