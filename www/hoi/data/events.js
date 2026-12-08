@@ -96,7 +96,7 @@ export const EVENTS = [
     check: (a) => a.alive('GER') && a.alive('SOV') && a.ideology('GER') === 'fascism' && a.ideology('SOV') === 'communism' && !a.atWar('GER', 'SOV'),
     text: () => 'In Moscow the foreign ministers of Germany and the Soviet Union sign a pact of non-aggression. A secret protocol divides Eastern Europe between them.',
     options: [
-      { label: 'Sign the pact', sub: 'Peace with Germany; a sphere in the east', fx: (a) => { a.pact('GER', 'SOV', 10); a.flag('SOV', 'mr_pact'); a.flag('GER', 'mr_pact'); a.wargoal('SOV', 'POL'); } },
+      { label: 'Sign the pact', sub: 'Peace with Germany; a sphere in the east', fx: (a) => { a.pact('GER', 'SOV', 10); a.flag('SOV', 'mr_pact'); a.flag('GER', 'mr_pact'); } },
       { label: 'Refuse', sub: 'No deal with fascists', fx: () => {} },
     ],
   },

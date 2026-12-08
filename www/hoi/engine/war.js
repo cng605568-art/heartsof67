@@ -24,6 +24,13 @@ export class Wars {
     g.declareWar = (a, t, opts) => this.declare(a, t, opts);
     g.endWar = (a, b, why) => this.leaveAll(a, why);
     g.access = new Set();    // "a:b" means a may move through b's land
+    // Focus effects: fire a historical event now; raise divisions at home.
+    g.on('eventFx', ({ id }) => { const ev = EVENTS.find((e) => e.id === id); if (ev && !this.fired.has(id)) { this.fired.add(id); this.fire(ev, this.api()); } });
+    g.on('divisionsFx', ({ nation, count }) => {
+      const tile = this.mil.homeTile(nation);
+      if (tile < 0 || !nation.templates?.length) return;
+      for (let k = 0; k < count; k++) this.mil.createDivision(nation, nation.templates[0], tile, { eq: 0.8, xp: 0.1 });
+    });
     g.hasAccess = (a, b) => g.access.has(a + ':' + b);
     g.on('tileCaptured', ({ from }) => { const n = g.nations[from]; if (n && n.enemies.size) this.checkSurrender(n); });
   }
@@ -291,7 +298,8 @@ export class Wars {
     return [...out].map(([id, list]) => ({ t: g.nations[id], states: list }));
   }
   aiChoice(w, t, states) {
-    const free = this.freeable(t, w, states).length > 0;
+    // Only a great power or a faction leader sets up new countries.
+    const free = (w.major || this.g.factionOf?.(w)?.leader === w.id) && this.freeable(t, w, states).length > 0;
     if (w.ideology === 'democratic') return free ? 'liberate' : t.ideology === 'democratic' ? 'claims' : 'puppet';
     if (w.ideology === 'neutrality') return 'claims';
     // Authoritarian winners take what they hold; big conquests are carved into subjects instead.
@@ -427,7 +435,11 @@ export class Wars {
     if (!t || t.alive || !states.length) return null;
     const from = opts.from || g.nations[states[0].owner];
     // A country that existed before starts over: new government, no old focuses or stockpile.
-    if (t.focus?.log.length || t.everAlive) g.initNation(t);
+    if (t.focus?.log.length || t.everAlive) {
+      g.initNation(t);
+      for (const [id, def] of Object.entries(g.focus.treeOf(t)?.spirits || {})) t.customSpirits[id] = def;
+      for (const id of g.focus.treeOf(t)?.start || []) if (!t.spirits.includes(id)) t.spirits.push(id);
+    }
     t.everAlive = true;
     for (const s of states) { g.transferState(s, t.id, { quiet: true }); if (!s.cores.includes(t.id)) s.cores.push(t.id); }
     if (from && opts.civil) for (const s of g.states) if (s.cores.includes(from.id) && !s.cores.includes(t.id)) s.cores.push(t.id);

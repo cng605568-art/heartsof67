@@ -29,9 +29,20 @@ export class Focus {
       if (!tree) continue;
       this.trees.set(n.id, tree);
       for (const [id, def] of Object.entries(tree.spirits || {})) n.customSpirits[id] = def;
+      // National spirits the country starts with, which its tree removes or improves.
+      for (const id of tree.start || []) if (!n.spirits.includes(id)) n.spirits.push(id);
     }
   }
   treeOf(n) { return this.trees.get(n.id) || null; }
+  reverseXor(n) {
+    const tree = this.treeOf(n);
+    if (!tree) return null;
+    if (!tree.xr) {
+      tree.xr = new Map();
+      for (const f of tree.focuses) for (const x of f.xor || []) { if (!tree.xr.has(x)) tree.xr.set(x, []); tree.xr.get(x).push(f.id); }
+    }
+    return tree.xr;
+  }
   focusById(n, id) { return this.treeOf(n)?.focuses.find((f) => f.id === id) || null; }
 
   state(n, f) {
@@ -39,6 +50,9 @@ export class Focus {
     if (F.done.has(f.id)) return 'done';
     if (F.current === f.id) return 'active';
     if (f.xor && f.xor.some((x) => F.done.has(x) || F.current === x)) return 'blocked';
+    // Exclusion works both ways: a focus that names this one as exclusive also blocks it.
+    const xr = this.reverseXor(n)?.get(f.id);
+    if (xr && xr.some((x) => F.done.has(x) || F.current === x)) return 'blocked';
     if (f.req && f.req.some((r) => !F.done.has(r))) return 'locked';
     if (f.any && f.any.length && !f.any.some((r) => F.done.has(r))) return 'locked';
     if (f.avail && !this.test(n, f.avail)) return 'unavailable';
@@ -187,7 +201,7 @@ export class Focus {
     if (fx.advisor) g.hireAdvisor(n, fx.advisor, true);
     if (fx.flag) for (const f of [].concat(fx.flag)) n.flags.add(f);
     if (fx.decision) for (const d of [].concat(fx.decision)) n.decisions.add(d);
-    if (fx.divisions) g.emit('divisionsFx', { n, ...fx.divisions });
+    if (fx.divisions) g.emit('divisionsFx', { nation: n, count: fx.divisions.n || 1 });
     if (fx.event) g.emit('eventFx', { n, id: fx.event });
     if (fx.independence && n.subjectOf >= 0) g.warsys?.breakFree(n);
     if (fx.release) for (const r of [].concat(fx.release)) g.warsys?.releaseFrom(n, g.byTag[r.tag || r], { puppet: r.puppet !== false });

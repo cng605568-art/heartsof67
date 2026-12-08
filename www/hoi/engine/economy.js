@@ -171,12 +171,28 @@ export class Economy {
     if (opts.states) list = list.filter((s) => opts.states.includes(s.id));
     const core = list.filter((s) => s.cores.includes(n.id));
     if (core.length) list = core;
+    // Land forts go to the frontier, most of all facing great powers and enemies.
+    const front = new Map();
+    if (kind === 'fort') {
+      for (const s of list) {
+        let v = 0;
+        for (const id of s.tiles) for (const j of g.tiles[id].adj || []) {
+          const o = g.states[g.tiles[j].state].owner;
+          if (o === n.id) continue;
+          const t = g.nations[o];
+          v = Math.max(v, 60 + (t.major ? 60 : 0) + (n.enemies.has(o) || t.wargoals?.has(n.id) ? 80 : 0));
+        }
+        front.set(s.id, v);
+      }
+    }
     for (let k = 0; k < count; k++) {
       let best = null, bs = -Infinity;
       for (const s of list) {
         const used = s.civ + s.mil + s.dock;
         const free = BUILDINGS[kind]?.shared ? this.slotsOf(n, s) - used : 1;
-        const score = (free > 0 ? 100 : -100) + s.pop * 4 + s.infra - used * 2;
+        const score = kind === 'fort'
+          ? (front.get(s.id) || 0) + s.vp * 0.5 - (s.b.fort || 0) * 25
+          : (free > 0 ? 100 : -100) + s.pop * 4 + s.infra - used * 2;
         if (score > bs) { bs = score; best = s; }
       }
       if (!best) return;

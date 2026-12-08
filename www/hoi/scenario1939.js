@@ -44,6 +44,14 @@ export function apply1939(g) {
     n.pp += n.major ? 120 : 60;
   }
 
+  // ---- the fortified lines of 1939 -------------------------------------------------------------
+  const fortify = (tag, names, level) => { for (const s of statesOf(tag)) if (names.some((x) => s.name.includes(x))) s.b.fort = Math.max(s.b.fort || 0, level); };
+  fortify('FRA', ['Alsace-Lorraine'], 8);
+  fortify('FRA', ['Meuse'], 5);
+  fortify('GER', ['Saarland', 'Baden-W', 'North Rhine'], 4);
+  fortify('FIN', ['Karelian Isthmus'], 5);
+  fortify('BEL', ['Liège', 'Liege'], 4);
+
   // ---- borders ---------------------------------------------------------------------------------
   const take = (to, states) => { for (const s of states) if (s) g.transferState(s, N(to).id, { quiet: true }); };
   if (alive('GER') && alive('AUS')) g.annex(N('GER'), N('AUS'), 'union');

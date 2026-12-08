@@ -1052,7 +1052,13 @@ export class Military {
       // armies so each front gets its share.
       const m = this.fronts.get(n.id);
       const options = [];
-      if (m) for (const [e, list] of m) options.push([e, list.length + this.enemyDivsNear(list, e) * 0.6]);
+      // Fronts on our own core land weigh most; colonial theatres get a share, not the army.
+      if (m) for (const [e, list] of m) {
+        let core = 0;
+        for (const t of list) if (g.states[g.tiles[t].state].cores.includes(n.id)) core++;
+        const share = list.length ? core / list.length : 0;
+        options.push([e, list.length * (0.35 + 0.65 * share) + this.enemyDivsNear(list, e) * 0.6 * (0.5 + 0.5 * share) + (g.nations[e].major ? 6 : 0)]);
+      }
       if (!options.length) {
         const ally = this.allyFrontTiles(n, -1);
         if (ally.length) { if (!a.front || a.front.enemy !== -1) this.setFront(n, a, -1, 'hold'); a.mode = 'attack'; }

@@ -177,6 +177,12 @@ export function buildScenario(world, names, cityRows) {
   const coreOf = new Map(Object.entries(EXTRA_CORES).map(([iso, tag]) => [iso, [byTag[tag].id]]));
   for (const n of nations) for (const iso of n.def.cores || []) { if (!coreOf.has(iso)) coreOf.set(iso, []); coreOf.get(iso).push(n.id); }
   for (const s of S) for (const id of coreOf.get(s.iso) || []) if (id !== s.owner && !s.cores.includes(id)) s.cores.push(id);
+  // A country that is a single state lends it its own name (Monaco, Kuwait, Malta...).
+  for (const n of nations) {
+    if (!n.def.releasable) continue;
+    const own = S.filter((s) => s.cores.includes(n.id));
+    if (own.length === 1 && !own[0].name.includes(n.short)) own[0].name = n.short;
+  }
 
   // ---- Provinces (tiles) --------------------------------------------------------------------
   const tileOf = new Int32Array(GRID_N).fill(-1);

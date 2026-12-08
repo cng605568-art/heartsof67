@@ -133,7 +133,11 @@ offers two modes:
   of 81 nations (the seven majors have their own cards) and lead it hour by hour:
   - **Politics**: political power, stability, war support, four ideologies with popularity drift and
     elections, conscription, economy and trade laws, advisors and national spirits.
-  - **National focus**: every nation has its own focus tree (about 2,800 focuses in total) with
+  - **National focus**: the seven great powers have hand-written trees of 100 to 118 focuses each,
+    with the historical road, the alternatives (a Kaiser restored, Trotsky recalled, a king who
+    will not abdicate, a French monarchy, America First, the King removing the Duce, a party
+    cabinet in Tokyo, communist risings) and branches that free colonies. Every nation has its own
+    focus tree with
     historical and alternative paths, exclusive choices, demands for territory, claims, factions and
     war goals. Smaller nations add their own economy branch and shared army, air, navy and
     government programmes.
