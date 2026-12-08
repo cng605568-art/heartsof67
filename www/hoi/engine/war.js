@@ -215,7 +215,13 @@ export class Wars {
         // A lone victor holding most of a small country takes all of it.
         const all = choice === 'annex' && occupied.size === 1 && !t.major && states.length * 2 >= g.states.filter((s) => s.owner === t.id).length;
         if (all) for (const s of g.states) if (s.owner === t.id && !states.includes(s)) states.push(s);
+        // Free the peoples whose lands we hold as our subjects; claims and cores are ours.
+        let freed = new Set();
+        if (choice === 'liberate') {
+          for (const { t: f, states: list } of this.freeable(t, w, states)) { if (this.release(f, list, { from: t, overlord: w })) for (const s of list) freed.add(s.id); }
+        }
         const take = states.filter((s) => {
+          if (freed.has(s.id)) return false;
           if (choice === 'annex' || choice === 'puppetAnnex') return true;
           if (choice === 'release') return false;
           return w.claims.has(s.id) || s.cores.includes(w.id);
@@ -258,23 +264,39 @@ export class Wars {
     if (me >= 0 && occupied.has(me)) {
       const states = occupied.get(me);
       const claims = states.filter((s) => g.nations[me].claims.has(s.id) || s.cores.includes(me));
+      const free = this.freeable(t, g.nations[me], states);
       g.emit('popup', {
         title: `Peace conference: ${t.name}`, icon: 'diplomacy',
         text: `${t.name} has capitulated. Our armies hold ${states.length} of its states${states.length <= 6 ? ` (${states.map((s) => s.name).join(', ')})` : ''}. ${claims.length} of them are our claims or cores.`,
         options: [
           { label: 'Annex all we hold', sub: `${states.length} states join our nation`, fn: () => decide('annex') },
           { label: `Puppet ${t.short}`, sub: 'Take our claims and cores; they follow us', fn: () => decide('puppet') },
+          ...(free.length ? [{ label: 'Liberate nations', sub: `${free.slice(0, 4).map((x) => x.t.short).join(', ')}${free.length > 4 ? ` and ${free.length - 4} more` : ''} as our subjects`, fn: () => decide('liberate') }] : []),
           { label: 'Claims and cores only', sub: `${claims.length} states`, fn: () => decide('claims') },
           { label: 'Release them', sub: 'No gains', fn: () => decide('release') },
         ],
       });
     } else decide(null);
   }
+  // Countries that could be freed from t's states held by w: { t, states } (never t's capital).
+  freeable(t, w, states) {
+    const g = this.g, out = new Map();
+    for (const s of states) {
+      if (s.id === t.capitalState) continue;
+      const c = s.cores.find((id) => id !== t.id && id !== w.id && !g.nations[id].alive);
+      if (c === undefined) continue;
+      if (!out.has(c)) out.set(c, []);
+      out.get(c).push(s);
+    }
+    return [...out].map(([id, list]) => ({ t: g.nations[id], states: list }));
+  }
   aiChoice(w, t, states) {
-    if (w.ideology === 'democratic') return t.ideology === 'democratic' ? 'claims' : 'puppet';
+    const free = this.freeable(t, w, states).length > 0;
+    if (w.ideology === 'democratic') return free ? 'liberate' : t.ideology === 'democratic' ? 'claims' : 'puppet';
     if (w.ideology === 'neutrality') return 'claims';
-    // Authoritarian winners take what they hold; big conquests become subjects instead.
-    return states.length > 10 && t.major ? 'puppet' : 'annex';
+    // Authoritarian winners take what they hold; big conquests are carved into subjects instead.
+    if (states.length > 10 && t.major) return free ? 'liberate' : 'puppet';
+    return 'annex';
   }
   after(t, winners, how, taken) {
     const g = this.g;
@@ -334,6 +356,7 @@ export class Wars {
     g.pacts = g.pacts.filter((p) => p.until > g.hours);
     this.aiDeclare();
     this.occupation();
+    if (g.day % 7 === 3) this.uprisings();
     // Volunteers go home when their war is over.
     for (const d of [...this.mil.divs.values()]) {
       if (d.vol === undefined || d.vol < 0) continue;
@@ -369,6 +392,153 @@ export class Wars {
       if (!friends.length) continue;
       const t = friends.sort((a, b) => b.divCount - a.divCount)[0];
       for (const o of this.lendLeaseOptions(n).slice(0, 2)) this.lendLease(n, t, o.type, Math.floor(o.amount / 2));
+    }
+  }
+
+  // ---- released countries -----------------------------------------------------------------
+  // The states `owner` could hand to `t`: owned and held by the owner, cores of t, never the
+  // owner's capital. Empty when t already exists.
+  releasableStates(owner, t) {
+    if (!owner || !t || t.alive || t.id === owner.id) return [];
+    return this.g.states.filter((s) => s.owner === owner.id && s.controller === owner.id && s.id !== owner.capitalState && s.cores.includes(t.id));
+  }
+  // Every country `owner` could release now, with its states.
+  releasables(owner) {
+    const g = this.g, out = new Map();
+    for (const s of g.states) {
+      if (s.owner !== owner.id || s.controller !== owner.id || s.id === owner.capitalState) continue;
+      for (const c of s.cores) {
+        if (c === owner.id || g.nations[c].alive) continue;
+        if (!out.has(c)) out.set(c, []);
+        out.get(c).push(s);
+      }
+    }
+    return [...out].map(([id, states]) => ({ t: g.nations[id], states })).sort((a, b) => b.states.length - a.states.length);
+  }
+  releaseFrom(owner, t, opts = {}) {
+    const states = this.releasableStates(owner, t);
+    if (!states.length) return null;
+    return this.release(t, states, { from: owner, overlord: opts.puppet ? owner : null, ...opts });
+  }
+  // Bring a country to life with the given states. opts: from (the country it leaves), overlord
+  // (makes it a subject), ideology, leader, divisions, takeDivisions, civil, quiet.
+  release(t, states, opts = {}) {
+    const g = this.g, M = this.mil;
+    if (!t || t.alive || !states.length) return null;
+    const from = opts.from || g.nations[states[0].owner];
+    // A country that existed before starts over: new government, no old focuses or stockpile.
+    if (t.focus?.log.length || t.everAlive) g.initNation(t);
+    t.everAlive = true;
+    for (const s of states) { g.transferState(s, t.id, { quiet: true }); if (!s.cores.includes(t.id)) s.cores.push(t.id); }
+    if (from && opts.civil) for (const s of g.states) if (s.cores.includes(from.id) && !s.cores.includes(t.id)) s.cores.push(t.id);
+    t.alive = t.cells > 0;
+    if (!t.alive) return null;
+    // It inherits the technology of the country it leaves.
+    if (from) for (const id of from.techs) t.techs.add(id);
+    if (opts.ideology && opts.ideology !== t.ideology) { t.ideology = opts.ideology; t.pop[opts.ideology] = Math.max(t.pop[opts.ideology] || 0, 55); const tot = Object.values(t.pop).reduce((a, b) => a + b, 0); for (const k in t.pop) t.pop[k] = (t.pop[k] * 100) / tot; }
+    if (opts.leader) t.leader = opts.leader;
+    const [lon, lat, cname] = t.def.capital;
+    let best = null, bd = Infinity;
+    for (const s of states) for (const id of s.tiles) { const tl = g.tiles[id]; const d = (tl.lon - lon) ** 2 + (tl.lat - lat) ** 2; if (d < bd) { bd = d; best = tl; } }
+    if (best) { t.capital = best.anchor; t.capitalState = best.state; t.capitalName = cname; best.capital = t.id; best.vp = Math.max(best.vp, 10); g.states[best.state].vp = g.states[best.state].tiles.reduce((a, id) => a + g.tiles[id].vp, 0); }
+    const inside = new Set(states.flatMap((s) => s.tiles));
+    this.pickColor(t, inside);
+    // Divisions of the old owner standing there join the new army (civil war) or go home.
+    if (from) {
+      const home = from.capital >= 0 ? g.scen.tileOf[from.capital] : -1;
+      for (const d of [...M.divs.values()]) {
+        if (d.n !== from.id || !inside.has(d.tile)) continue;
+        if (opts.takeDivisions && g.rng() < (opts.share ?? 0.85)) {
+          from.divCount--; t.divCount = (t.divCount || 0) + 1;
+          if (d.army) { const a = from.armies.find((x) => x.id === d.army); if (a) a.divs = a.divs.filter((x) => x !== d.id); d.army = null; }
+          d.n = t.id; d.tpl = t.templates[0].id; d.goal = -1; d.path = null; d.attack = -1;
+        } else if (!opts.overlord && home >= 0) { d.path = null; d.goal = -1; d.attack = -1; M.placeDivision(d, home); }
+      }
+    }
+    // A country with no industry at all gets a workshop in its capital, so it can build.
+    if (!states.some((s) => s.civ > 0) && t.capitalState >= 0) { g.states[t.capitalState].civ += states.length >= 5 ? 2 : 1; g.econDirty = true; }
+    const nd = opts.divisions ?? Math.min(10, Math.max(2, Math.round(states.length * 1.5)));
+    const tiles = [...inside];
+    for (let k = 0; k < nd && tiles.length; k++) M.createDivision(t, t.templates[0], tiles[k % tiles.length], { eq: 0.75, xp: 0.05 });
+    t.stock = t.stock || {};
+    if (opts.overlord) {
+      t.subjectOf = opts.overlord.id;
+      const f = g.factionOf?.(opts.overlord);
+      if (f) g.joinFaction(t, f);
+    }
+    g.economy.recount();
+    for (const x of [t, from]) if (x) g.refreshModifiers(x);
+    M.allyCache.clear();
+    g.labelsDirty += 200;
+    if (!opts.quiet) g.log(opts.overlord ? `${t.name} is released as a subject of ${opts.overlord.name}` : `${t.name} is free${from ? ` of ${from.name}` : ''}`, 'diplomacy', [t.id, ...(from ? [from.id] : [])]);
+    g.emit('released', { t, from, overlord: opts.overlord || null });
+    g.emit('changed', { n: t, what: 'faction' });
+    return t;
+  }
+  // A released country takes the hue of its own colour that stands out most from its neighbours.
+  pickColor(t, inside) {
+    const g = this.g, near = new Set();
+    for (const id of inside) for (const j of g.tiles[id].adj || []) { const c = this.mil.ctrl(j); if (c !== t.id && c < g.nations.length) near.add(c); }
+    if (!near.size) return;
+    const others = [...near].map((id) => g.nations[id].color);
+    const [r0, g0, b0] = t.def.color.map((v) => v / 255);
+    const mx = Math.max(r0, g0, b0), mn = Math.min(r0, g0, b0), l = (mx + mn) / 2, d = mx - mn;
+    const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0.45;
+    let h = 0;
+    if (d) h = mx === r0 ? ((g0 - b0) / d) % 6 : mx === g0 ? (b0 - r0) / d + 2 : (r0 - g0) / d + 4;
+    h = (h * 60 + 360) % 360;
+    const rgb = (hh) => {
+      const k = (n) => (n + hh / 30) % 12, a = Math.max(0.36, sat) * Math.min(l, 1 - l);
+      const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+      return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+    };
+    let best = t.color, bd = -1;
+    for (let k = 0; k < 12; k++) {
+      const c = k === 0 ? t.def.color : rgb((h + k * 30) % 360);
+      const dist = Math.min(...others.map((o) => (o[0] - c[0]) ** 2 + (o[1] - c[1]) ** 2 + (o[2] - c[2]) ** 2)) - k * 40;
+      if (dist > bd) { bd = dist; best = c; }
+    }
+    t.color = best.slice();
+  }
+  // A subject throws off its overlord.
+  breakFree(n) {
+    const g = this.g;
+    const o = n.subjectOf >= 0 ? g.nations[n.subjectOf] : null;
+    n.subjectOf = -1;
+    if (!o) return;
+    const f = g.factionOf?.(o);
+    if (f && n.faction === f.id && f.leader === o.id) g.leaveFaction?.(n);
+    this.mil.allyCache.clear();
+    g.log(`${n.name} declares full independence from ${o.name}`, 'diplomacy', [n.id, o.id]);
+    g.emit('changed', { n, what: 'faction' });
+  }
+  // Occupied lands that resist long enough rise as their own country against the occupier.
+  uprisings() {
+    const g = this.g;
+    if (g.year < 1938 || g.hours < (this.nextUprising || 0)) return;
+    const cand = new Map();
+    for (const s of g.states) {
+      if (s.controller === s.owner || (s.resist || 0) < 0.6 || s.cores.includes(s.controller)) continue;
+      // Peoples rise against fascist and communist occupiers, not against armies that drove them out.
+      const occ = g.nations[s.controller];
+      if (occ.ideology !== 'fascism' && occ.ideology !== 'communism') continue;
+      for (const c of s.cores) {
+        const t = g.nations[c];
+        if (t.alive || c === s.owner) continue;
+        const k = c * 4096 + s.controller;
+        if (!cand.has(k)) cand.set(k, { t, by: g.nations[s.controller], states: [], r: 0 });
+        const e = cand.get(k); e.states.push(s); e.r += s.resist;
+      }
+    }
+    for (const e of cand.values()) {
+      if (e.r / e.states.length < 0.72 || g.rng() > 0.12) continue;
+      const states = e.states.filter((s) => s.id !== e.by.capitalState);
+      if (!states.length || !this.release(e.t, states, { from: e.by, divisions: Math.min(12, states.length * 2), quiet: true })) continue;
+      for (const s of states) s.resist = 0.2;
+      g.log(`Uprising: ${e.t.name} rises against ${e.by.name}`, 'war', [e.t.id, e.by.id]);
+      this.declare(e.t, e.by, { name: `${e.t.short} Uprising`, force: true });
+      this.nextUprising = g.hours + 24 * 60;
+      return;
     }
   }
 
@@ -591,6 +761,8 @@ export class Wars {
       statesOf: (tag) => g.states.filter((s) => s.owner === N(tag)?.id),
       lonlat: (s) => unproject(s.cx, s.cy),
       // Bring a dormant country to life with the given states (and the divisions standing there).
+      release: (tag, from, opts = {}) => { const t = N(tag), f = N(from); if (!t || !f?.alive) return null; return self.releaseFrom(f, t, { puppet: !!opts.puppet, ...opts, overlord: opts.overlord ? N(opts.overlord) : (opts.puppet ? f : null) }); },
+      canRelease: (tag, from) => { const t = N(tag), f = N(from); return !!(t && f?.alive && self.releasableStates(f, t).length); },
       activate: (tag, states, opts = {}) => {
         const n = N(tag);
         if (!n || n.alive) return null;

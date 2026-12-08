@@ -223,7 +223,7 @@ function factionStrength(game, t, except) {
 
 // ---- save format ------------------------------------------------------------------------------
 const NATION_FIELDS = ['ideology', 'pop', 'leader', 'gov', 'pp', 'stabBase', 'wsBase', 'laws', 'advisors', 'spirits', 'slots',
-  'researching', 'lines', 'stock', 'queue', 'manpowerUsed', 'xp', 'faction', 'subjectOf', 'alive', 'capital', 'capitalState', 'capitalName'];
+  'researching', 'lines', 'stock', 'queue', 'manpowerUsed', 'xp', 'faction', 'subjectOf', 'alive', 'capital', 'capitalState', 'capitalName', 'everAlive', 'color'];
 
 function serialize(game) {
   const nations = game.nations.map((n) => {
@@ -242,7 +242,7 @@ function serialize(game) {
   for (const t of game.tiles) if (t.controller !== undefined && t.controller !== game.states[t.state].controller) tiles.push([t.id, t.controller]);
   return {
     v: 1, seed: game.seed, hours: game.hours, player: game.player, speed: game.speed, tension: game.tension,
-    difficulty: game.difficulty, ironman: game.ironman,
+    difficulty: game.difficulty, ironman: game.ironman, historical: game.historical,
     nations, states, tiles,
     factions: game.factions.map((f) => ({ ...f, members: [...f.members] })),
     history: game.history.slice(-60),
@@ -252,7 +252,7 @@ function serialize(game) {
 
 function restore(game, d) {
   game.seed = d.seed; game.hours = d.hours; game.player = d.player; game.speed = d.speed || 3; game.tension = d.tension || 0;
-  game.difficulty = d.difficulty || 'normal'; game.ironman = !!d.ironman;
+  game.difficulty = d.difficulty || 'normal'; game.ironman = !!d.ironman; game.historical = d.historical !== false;
   d.nations.forEach((o, k) => {
     const n = game.nations[k];
     for (const key of NATION_FIELDS) if (o[key] !== undefined) n[key] = o[key];
@@ -275,6 +275,8 @@ function restore(game, d) {
   game.nations.forEach((n, k) => { n.cells = counts[k]; });
   game.factions = (d.factions || []).map((f) => ({ ...f, members: new Set(f.members) }));
   game.history = d.history || [];
+  // Capitals of countries released during the game.
+  for (const n of game.nations) if (n.alive && n.capital >= 0) { const t = game.scen.tileOf[n.capital]; if (t >= 0 && game.tiles[t].capital === undefined) game.tiles[t].capital = n.id; }
   for (const s of game.systems) if (s.load && d.systems?.[s.id] !== undefined) s.load(d.systems[s.id]);
   for (const n of game.nations) game.refreshModifiers(n);
   game.economy.recount();

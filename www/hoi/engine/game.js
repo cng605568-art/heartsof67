@@ -76,6 +76,7 @@ export class HoiGame {
     this.history = [];
     this.ironman = !!opts.ironman;
     this.difficulty = opts.difficulty || 'normal';
+    this.historical = opts.historical ?? true;   // AI follows history (focus paths)
     this.labelNation = new Uint32Array(NATION_LIMIT);
     this.ctrl = null; this.chal = null;
     this.tension = 0;                   // world tension 0..1 (step 2 raises it)

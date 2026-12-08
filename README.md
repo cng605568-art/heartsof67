@@ -163,6 +163,12 @@ offers two modes:
   - **Diplomacy**: military access, lend-lease of equipment, volunteers to other countries' wars,
     guarantees, non-aggression pacts and factions. Occupied states give less and resist; garrisons
     keep them quiet.
+  - **Every country**: all of today's countries are in the game, 209 in total. The 127 that are not
+    independent in 1936 (Egypt, Ukraine, Korea, Vietnam, Indonesia, Algeria, Nigeria, Slovakia,
+    Croatia, the Soviet republics and many more) can be released by their owner as a subject or a
+    free country, freed at a peace conference, rise against a fascist or communist occupier, or be
+    played from the start ("Not independent in 1936" on the country select). Release and play as
+    switches you to the country you free.
   - **Start dates**: 1 January 1936, or 14 August 1939 on the eve of war (Munich, the Anschluss,
     Franco's Spain and the war in China already done).
   - **History**: the Italo-Ethiopian War, the Spanish Civil War (play either side), the Marco Polo

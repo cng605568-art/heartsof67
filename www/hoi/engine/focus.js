@@ -101,6 +101,8 @@ export class Focus {
     if (c.minWs !== undefined && n.warSupport < c.minWs) return false;
     if (c.flag && !n.flags.has(c.flag)) return false;
     if (c.atWarWith && !n.enemies.has(g.byTag[c.atWarWith]?.id)) return false;
+    if (c.subject !== undefined && (n.subjectOf >= 0) !== !!c.subject) return false;
+    if (c.canRelease && !g.warsys?.releasableStates(n, g.byTag[c.canRelease]).length) return false;
     if (c.any && !c.any.some((x) => this.test(n, x))) return false;
     if (c.not && this.test(n, c.not)) return false;
     return true;
@@ -115,6 +117,9 @@ export class Focus {
     if (c.notIdeology) out.push(`Government is not ${IDEOLOGIES[c.notIdeology].name}`);
     if (c.faction) out.push('Member of a faction');
     if (c.noFaction) out.push('Not in a faction');
+    if (c.subject === true) out.push('We are a subject of another country');
+    if (c.subject === false) out.push('We are not a subject');
+    if (c.canRelease) out.push(`We hold the lands of ${this.g.byTag[c.canRelease]?.name || c.canRelease}`);
     if (c.has) out.push(`${this.g.byTag[c.has]?.name || c.has} exists`);
     if (c.gone) out.push(`${this.g.byTag[c.gone]?.name || c.gone} no longer exists`);
     if (c.owns) out.push(`Controls ${c.owns}`);
@@ -184,6 +189,8 @@ export class Focus {
     if (fx.decision) for (const d of [].concat(fx.decision)) n.decisions.add(d);
     if (fx.divisions) g.emit('divisionsFx', { n, ...fx.divisions });
     if (fx.event) g.emit('eventFx', { n, id: fx.event });
+    if (fx.independence && n.subjectOf >= 0) g.warsys?.breakFree(n);
+    if (fx.release) for (const r of [].concat(fx.release)) g.warsys?.releaseFrom(n, g.byTag[r.tag || r], { puppet: r.puppet !== false });
     if (fx.log) g.log(fx.log.replace('{name}', n.name), 'focus', [n.id]);
     g.refreshModifiers(n);
     g.economy.recount();
@@ -226,6 +233,8 @@ export class Focus {
     if (fx.advisor) out.push('New advisor');
     if (fx.divisions) out.push(`+${fx.divisions.n} divisions`);
     if (fx.decision) out.push('Unlocks decisions');
+    if (fx.independence) out.push('Full independence from our overlord');
+    if (fx.release) for (const r of [].concat(fx.release)) { const t = g.byTag[r.tag || r]; out.push(`Release ${t?.name || r.tag || r}${r.puppet === false ? ' as an independent country' : ' as our subject'}`); }
     return out;
   }
 }

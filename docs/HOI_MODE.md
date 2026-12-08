@@ -49,6 +49,11 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 - `hoi/ui/forces.js`: the Navy and Air panels, fleet and wing counters on the map, invasion arrows,
   superiority rings and the map pick mode for sending fleets and wings.
 - `hoi/sound.js`: the shared audio engine (adaptive score, effects, stingers) wired to this mode.
+- `hoi/data/releasables.js`: the 127 countries of today's map that are not independent in 1936,
+  with their cores, era names, leaders and capitals. States never cross today's borders, so each
+  can be released whole. `war.js` holds releasing (`release`, `releaseFrom`, `releasables`),
+  liberation at peace conferences, independence (`breakFree`) and uprisings.
+- `tools/check-trees.mjs`: checks every focus tree (ids, links, positions, icons, unique names).
 - `hoi/ui/*.js`: top bar, bottom tabs, slide-up panels, country select, map input.
 - `hoi/save.js`: IndexedDB saves (slots, autosave, ironman).
 - `hoi/data/*`: countries, borders, resources, laws, advisors, spirits, tech, equipment, focus trees,
@@ -67,3 +72,14 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 - [x] Step 3: sea (fleets, missions, battles, convoys, naval invasions), air (wings, superiority, CAS,
   bombing, naval strikes), military access, lend-lease, volunteers, occupation and resistance, the
   1939 start date, sound, and fixes to step 2 (Spanish Civil War, Japan's landings in China).
+
+## Expansion: every country, a unique tree for each
+
+1. [x] Every country exists: 127 releasable countries, releasing (subject, free, release and play
+   as), liberation at peace conferences, uprisings, "Not independent in 1936" on the country select,
+   the "Historical AI / Free AI" rule, branch shortcuts on the focus screen, the tree checker.
+2. [ ] Unique trees for the seven majors (about 110 focuses each, with decolonisation branches).
+3. [ ] Unique trees for 25 regional powers (about 60 each).
+4. [ ] Unique trees for the other 50 countries of 1936 (about 40 each); old templates removed.
+5. [ ] Unique trees for the new countries of Europe, the Middle East and Asia.
+6. [ ] Unique trees for the new countries of Africa, the Americas and Oceania; final checks.

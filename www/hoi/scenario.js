@@ -24,6 +24,9 @@ const HOME_ISOS = {
   HOL: ['NL'], BEL: ['BE'], DEN: ['DK', 'FO'], JAP: ['JP'], USA: ['US'], SAF: ['ZA'], AST: ['AU', 'NF'], NZL: ['NZ'],
 };
 
+// 1936 countries with cores on land an empire holds (Aden is Yemen's).
+const EXTRA_CORES = { YE: 'YEM' };
+
 function pointInPoly(poly, x, y) {
   let c = false;
   for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
@@ -169,6 +172,11 @@ export function buildScenario(world, names, cityRows) {
     s.controller = s.owner;
     s.coastal = s.cells.some((i) => world.coastal[i]);
   }
+  // Cores of the countries that are not independent yet (data/releasables.js), and of the few
+  // 1936 countries whose land partly lies inside an empire.
+  const coreOf = new Map(Object.entries(EXTRA_CORES).map(([iso, tag]) => [iso, [byTag[tag].id]]));
+  for (const n of nations) for (const iso of n.def.cores || []) { if (!coreOf.has(iso)) coreOf.set(iso, []); coreOf.get(iso).push(n.id); }
+  for (const s of S) for (const id of coreOf.get(s.iso) || []) if (id !== s.owner && !s.cores.includes(id)) s.cores.push(id);
 
   // ---- Provinces (tiles) --------------------------------------------------------------------
   const tileOf = new Int32Array(GRID_N).fill(-1);
@@ -269,7 +277,8 @@ function mergeSmallStates(states, stateOf, owner) {
       for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
         if (j < 0 || j >= GRID_N) continue;
         const t = stateOf[j];
-        if (t < 0 || t === id || owner[j] !== s.owner || states[t].region >= 0) continue;
+        // Never across today's borders: every country keeps its own states, so it can be released.
+        if (t < 0 || t === id || owner[j] !== s.owner || states[t].region >= 0 || states[t].iso !== s.iso) continue;
         shared.set(t, (shared.get(t) || 0) + 1);
       }
     }

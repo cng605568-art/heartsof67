@@ -43,24 +43,28 @@ export class AI {
     this.production(n);
   }
 
-  pickFocus(n) {
+  pickFocus(n, strict = true) {
     const F = this.g.focus;
     const tree = F.treeOf(n);
     if (!tree) return;
-    let best = null, bw = -1;
+    let best = null, bw = -Infinity;
     for (const f of tree.focuses) {
       if (F.state(n, f) !== 'available') continue;
       const ai = f.ai ?? 1;
-      // Unlikely paths (weight below 0.5) are open to the AI only in some games, decided once per
-      // game and nation, so ahistorical turns stay rare but possible.
-      if (ai < 0.5 && rollOf(this.g.seed, n.tag, f.id) >= ai * 2) continue;
+      const hist = this.g.historical !== false;
+      // With "AI follows history" on, unlikely paths (weight below 0.5) stay closed; with it off,
+      // each is open in about half the games, decided once per game and nation.
+      if (ai < 0.5 && strict && rollOf(this.g.seed, n.tag, f.id) >= (hist ? 0 : 0.5)) continue;
       // Wait for a more historical alternative that only waits on its conditions.
-      if (f.xor && f.xor.some((x) => { const alt = tree.byId?.[x] || tree.focuses.find((q) => q.id === x); return alt && (alt.ai ?? 1) > ai && F.state(n, alt) === 'unavailable'; })) continue;
-      // Historical paths carry weights; otherwise top-to-bottom, left-to-right.
-      const w = (f.ai ?? 1) * 100 - f.y * 2 - f.x * 0.1 + this.g.rng() * 3;
+      if (hist && f.xor && f.xor.some((x) => { const alt = tree.byId?.[x] || tree.focuses.find((q) => q.id === x); return alt && (alt.ai ?? 1) > ai && F.state(n, alt) === 'unavailable'; })) continue;
+      // Historical paths carry weights; otherwise top-to-bottom, left-to-right. Free AI weighs
+      // every path nearly the same.
+      const w = (hist ? ai * 100 : Math.sqrt(ai) * 40 + this.g.rng() * 40) - f.y * 2 - f.x * 0.1 + this.g.rng() * 3;
       if (w > bw) { bw = w; best = f; }
     }
     if (best) F.start(n, best.id);
+    // Nothing historical left: the AI takes what remains rather than idle.
+    else if (strict) this.pickFocus(n, false);
   }
 
   pickResearch(n) {

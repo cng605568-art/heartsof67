@@ -13,7 +13,7 @@ import { BUILDINGS, BUILD_ORDER } from '../engine/economy.js';
 import { RESOURCES } from '../data/resources.js';
 import { MAJORS } from '../data/countries.js';
 import { saveGame, listSaves, loadSave, deleteSave } from '../save.js';
-import { GRID_W, NATION_LIMIT } from '../../map.js';
+import { GRID_W, NATION_LIMIT, project } from '../../map.js';
 import { attachMilitaryUI } from './military.js';
 import { attachForcesUI } from './forces.js';
 
@@ -220,6 +220,7 @@ export class HoiUI {
   pick(id, fly = false) {
     const g = this.g, n = g.nations[id];
     this.pickId = id;
+    if (!n.alive) { this.pickReleasable(id, fly); return; }
     this.map.setSelected(id);
     for (const b of this.$('majors').children) b.classList.toggle('on', +b.dataset.id === id);
     if (fly && n.capital >= 0) this.map.flyTo((n.capital % GRID_W) + 0.5, ((n.capital / GRID_W) | 0) + 0.5, Math.max(this.map.cam.scale, 2.2));
@@ -243,22 +244,106 @@ export class HoiUI {
         <div class="kv"><span>National focus tree</span><b>${tree ? `${tree.focuses.length} focuses` : 'none'}</b></div>
         ${n.subjectOf >= 0 ? `<div class="kv"><span>Subject of</span><b>${esc(g.nations[n.subjectOf].name)}</b></div>` : ''}
       </div>`;
+    // The countries inside it that are not independent yet (playable once released).
+    const rel = g.warsys.releasables(n);
+    if (rel.length) {
+      this.$('pick-body').innerHTML += `<div class="sec"><h3>${icon('flag', 13)}Not independent in ${g.start1939 ? 1939 : 1936}</h3>
+        <div class="muted" style="font-size:11.5px;margin-bottom:6px">Lands of ${esc(n.short)} that can be played as their own country.</div>
+        <div class="chips">${rel.map((r) => `<button class="chip" data-rel="${r.t.id}">${flagHTML(r.t, 21, 14)}<span>${esc(r.t.short)}</span></button>`).join('')}</div></div>`;
+      this.$('pick-body').querySelectorAll('[data-rel]').forEach((b) => { b.onclick = () => this.pick(+b.dataset.rel, true); });
+    }
+    this.pickFoot(id, '', () => this.startAs(id));
+  }
+  // The footer of the country select card: difficulty, start date, rules and the play button.
+  pickFoot(id, extra, play) {
+    const g = this.g, n = g.nations[id];
     const diffs = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['veryhard', 'Very hard']];
-    this.$('pick-foot').innerHTML = `
-      <div class="tag">Difficulty</div>
+    if (this.historicalPick === undefined) this.historicalPick = true;
+    this.$('pick-foot').innerHTML = `${extra}
       <div class="segs" id="pk-diff">${diffs.map(([k, l]) => `<button data-k="${k}" class="${k === this.difficulty ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="segs" id="pk-start"><button data-y="1936" class="${g.start1939 ? '' : 'on'}">1 Jan 1936</button><button data-y="1939" class="${g.start1939 ? 'on' : ''}">14 Aug 1939</button></div>
-      <div class="segs"><button id="pk-iron" class="${this.ironmanPick ? 'on' : ''}">Ironman${this.ironmanPick ? ' on' : ' off'}</button><button id="pk-menu">Main menu</button></div>
+      <div class="segs"><button id="pk-iron" class="${this.ironmanPick ? 'on' : ''}">Ironman${this.ironmanPick ? ' on' : ' off'}</button><button id="pk-hist" class="${this.historicalPick ? 'on' : ''}">${this.historicalPick ? 'Historical AI' : 'Free AI'}</button><button id="pk-menu">Menu</button></div>
       <button class="btn primary" id="pk-play" style="height:40px">${icon('play', 16)} Play as ${esc(n.short)}</button>`;
     for (const b of this.$('pk-diff').children) b.onclick = () => { this.difficulty = b.dataset.k; this.pick(id); };
     this.$('pk-iron').onclick = () => { this.ironmanPick = !this.ironmanPick; this.pick(id); };
+    this.$('pk-hist').onclick = () => { this.historicalPick = !this.historicalPick; this.pick(id); };
     for (const b of this.$('pk-start').children) b.onclick = () => {
       const want = b.dataset.y === '1939';
       if (want === !!g.start1939) return;
       location.href = `./hoi.html${want ? '?start=1939' : ''}`;
     };
     this.$('pk-menu').onclick = () => { location.href = './index.html'; };
-    this.$('pk-play').onclick = () => this.startAs(id);
+    this.$('pk-play').onclick = play;
+  }
+  // A country that is not independent at the start: released by its owner when the game begins.
+  pickReleasable(id, fly) {
+    const g = this.g, t = g.nations[id];
+    const cnt = new Map();
+    for (const s of g.states) if (s.cores.includes(id) && s.owner !== id) cnt.set(s.owner, (cnt.get(s.owner) || 0) + s.cells.length);
+    const ownerId = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const owner = ownerId !== undefined ? g.nations[ownerId] : null;
+    const states = owner ? g.warsys.releasableStates(owner, t) : [];
+    this.map.setSelected(ownerId ?? -1);
+    if (fly) { const [x, y] = project(t.def.capital[0], t.def.capital[1]); this.map.flyTo(x, y, Math.max(this.map.cam.scale, 4)); }
+    const pop = states.reduce((a, s) => a + s.pop, 0), vp = states.reduce((a, s) => a + s.vp, 0);
+    const fac = states.reduce((a, s) => [a[0] + s.civ, a[1] + s.mil, a[2] + s.dock], [0, 0, 0]);
+    const ideo = IDEOLOGIES[t.ideology];
+    const tree = g.focus.treeOf(t);
+    if (!this.releaseMode) this.releaseMode = 'free';
+    this.$('pick-body').innerHTML = `
+      <img class="bigflag" alt="" src="${flagHTML(t, 150, 100).match(/src="([^"]+)"/)[1]}">
+      <h2 style="margin:10px 0 2px;font-size:17px">${esc(t.name)}</h2>
+      <div class="muted" style="font-size:12px">${esc(t.gov)} · <span style="color:${ideo.color}">${ideo.name}</span></div>
+      <div class="sec" style="margin-top:10px">
+        <div class="kv"><span>Leader</span><b>${esc(t.leader)}</b></div>
+        <div class="kv"><span>Part of</span><b>${owner ? esc(owner.name) : 'nobody'}</b></div>
+        <div class="kv"><span>Population</span><b class="num">${pop.toFixed(1)} M</b></div>
+        <div class="kv"><span>Factories</span><b class="num">${fac[0]} civ · ${fac[1]} mil · ${fac[2]} dock</b></div>
+        <div class="kv"><span>States</span><b class="num">${states.length}</b></div>
+        <div class="kv"><span>Victory points</span><b class="num">${vp}</b></div>
+        <div class="kv"><span>National focus tree</span><b>${tree ? `${tree.focuses.length} focuses` : 'none'}</b></div>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:8px">Not independent in ${g.start1939 ? 1939 : 1936}. ${owner ? `${esc(owner.short)} releases it when the game begins, with the technology of ${esc(owner.short)} and a small army.` : ''}</div>`;
+    const extra = owner && states.length ? `<div class="segs" id="pk-rel"><button data-m="puppet" class="${this.releaseMode === 'puppet' ? 'on' : ''}">Subject of ${esc(owner.short)}</button><button data-m="free" class="${this.releaseMode === 'free' ? 'on' : ''}">Independent</button></div>` : '';
+    this.pickFoot(id, extra, () => {
+      if (!owner || !states.length) { this.toast(`${t.short} cannot be released right now`); return; }
+      if (!g.warsys.releaseFrom(owner, t, { puppet: this.releaseMode === 'puppet', quiet: true })) { this.toast(`${t.short} cannot be released right now`); return; }
+      this.startAs(id);
+    });
+    this.$('pk-rel')?.querySelectorAll('button').forEach((b) => { b.onclick = () => { this.releaseMode = b.dataset.m; this.pick(id); }; });
+    if (!owner || !states.length) this.$('pk-play').disabled = true;
+  }
+  // Release one of our lands as its own country: as our subject, fully free, or to play it.
+  releaseDialog(t) {
+    const g = this.g, n = this.me;
+    const states = g.warsys.releasableStates(n, t);
+    if (!states.length) { this.toast(`We hold none of the lands of ${t.short}`); return; }
+    const pop = states.reduce((a, s) => a + s.pop, 0);
+    const done = (r) => { if (r) { this.toast(`${t.short} is released`); this.dirty = true; this.renderState?.(); if (this.panel) this.openPanel(this.panel); } };
+    g.emit('popup', {
+      title: `Release ${t.name}`, icon: 'flag',
+      text: `${states.length} state${states.length === 1 ? '' : 's'} (${pop.toFixed(1)} M people${states.length <= 5 ? `: ${states.map((s) => s.name).join(', ')}` : ''}) would form ${t.name} under ${t.leader}. It takes our technology and raises a small army.`,
+      options: [
+        { label: 'As our subject', sub: 'It follows us in war and joins our faction', fn: () => done(g.warsys.releaseFrom(n, t, { puppet: true })) },
+        { label: 'Fully independent', sub: 'A free country', fn: () => done(g.warsys.releaseFrom(n, t, { puppet: false })) },
+        { label: `Release and play as ${t.short}`, sub: `${n.short} continues under the AI as our overlord`, fn: () => { if (g.warsys.releaseFrom(n, t, { puppet: true })) this.switchTo(t.id); } },
+        { label: 'Cancel' },
+      ],
+    });
+  }
+  // Take over another country mid-game (release and play as).
+  switchTo(id) {
+    const g = this.g, old = this.me, t = g.nations[id];
+    if (!t?.alive) return;
+    for (const a of old?.armies || []) a.auto = true;
+    g.player = id;
+    for (const a of t.armies || []) a.auto = false;
+    for (const n of g.nations) g.refreshModifiers(n);
+    g.emit('playerSwitched', { n: t });
+    this.selectState(-1);
+    this.closePanel();
+    g.log(`You now lead ${t.name}.`, 'info', [id]);
+    this.updateTop(true);
   }
   startAs(id) {
     const g = this.g;
@@ -267,6 +352,7 @@ export class HoiUI {
     for (const a of g.nations[id].armies || []) a.auto = false;
     g.difficulty = this.difficulty;
     g.ironman = this.ironmanPick;
+    g.historical = this.historicalPick !== false;
     for (const n of g.nations) g.refreshModifiers(n);
     this.$('select').classList.add('hidden');
     this.enterGame();
@@ -420,7 +506,14 @@ export class HoiUI {
     }
     html += '</div>';
     if (this.politicsExtra) html += this.politicsExtra(n);
+    const rel = g.warsys.releasables(n);
+    if (rel.length) {
+      html += `<div class="sec"><h3>${icon('flag', 13)}Nations we can release</h3><div class="muted" style="font-size:11.5px;margin-bottom:6px">Peoples of our lands who could govern themselves, as our subjects or as free countries.</div><div class="list">`;
+      for (const r of rel) html += `<button class="adv" data-rel="${r.t.id}">${flagHTML(r.t, 27, 18)}<div class="grow"><b>${esc(r.t.name)}</b><small>${r.states.length} state${r.states.length === 1 ? '' : 's'} · ${esc(r.t.leader)}</small></div>${icon('right', 15)}</button>`;
+      html += '</div></div>';
+    }
     this.setPanel(html, `${formatDate(g.hours)}`);
+    this.on('[data-rel]', 'click', (el) => this.releaseDialog(g.nations[+el.dataset.rel]));
     this.on('.law', 'click', (el) => {
       const r = g.lawAllowed(n, el.dataset.g, el.dataset.l);
       if (n.laws[el.dataset.g] === el.dataset.l) return;
@@ -651,7 +744,12 @@ export class HoiUI {
     }
     html += '</div>';
     if (this.stateExtra) html += this.stateExtra(s);
+    if (mine && s.id !== n.capitalState) {
+      const rel = s.cores.filter((c) => c !== n.id && !g.nations[c].alive);
+      if (rel.length) html += `<div class="tag" style="margin:8px 0 4px">Release</div><div class="chips">${rel.map((c) => `<button class="chip" data-rel="${c}">${flagHTML(g.nations[c], 21, 14)}<span>${esc(g.nations[c].short)}</span></button>`).join('')}</div>`;
+    }
     this.$('s-body').innerHTML = html;
+    this.$('s-body').querySelectorAll('[data-rel]').forEach((b) => { b.onclick = () => this.releaseDialog(g.nations[+b.dataset.rel]); });
     this.$('s-body').querySelectorAll('[data-b]').forEach((b) => { b.onclick = () => { if (E.queueBuild(n, b.dataset.b, s.id)) this.toast(`${BUILDINGS[b.dataset.b].name} queued in ${s.name}`); this.dirty = true; this.renderState(); }; });
   }
 
@@ -673,7 +771,24 @@ export class HoiUI {
       this.bindFocusPan();
     }
     this.applyFocusCam();
+    this.renderBranches(tree);
     this.updateTop(true);
+  }
+  // Shortcuts to the start of each branch of the tree (its root focuses), for big trees.
+  renderBranches(tree) {
+    const bar = this.$('fbranches');
+    if (!bar) return;
+    const roots = tree.focuses.filter((f) => !(f.req && f.req.length) && !(f.any && f.any.length)).sort((a, b) => a.x - b.x);
+    bar.classList.toggle('hidden', roots.length < 2);
+    bar.innerHTML = roots.map((f) => `<button data-x="${f.x}" data-y="${f.y}">${icon(f.icon || 'focus', 14)}<span>${esc(f.name.length > 26 ? f.name.slice(0, 24) + '...' : f.name)}</span></button>`).join('');
+    bar.querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        const c = this.focusCam, box = this.$('ftree').getBoundingClientRect();
+        c.x = box.width / 2 - (+b.dataset.x * 124 + 56) * c.s;
+        c.y = 14 - +b.dataset.y * 96 * c.s;
+        this.applyFocusCam();
+      };
+    });
   }
   closeFocus() {
     this.$('focusview').classList.add('hidden');

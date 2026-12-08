@@ -37,6 +37,26 @@ export const EVENTS = [
     ],
   },
   {
+    id: 'slovak_state', date: [1939, 3, 14], until: [1941, 12], title: 'The Slovak State', icon: 'flag',
+    who: () => 'GER', involves: () => ['GER', 'SLO', 'HUN'],
+    check: (a) => a.alive('GER') && !a.alive('SLO') && a.canRelease('SLO', 'GER'),
+    text: () => 'With Prague in German hands, the Slovak autonomists under Jozef Tiso are summoned to Berlin. Bratislava can declare independence under German protection, or the Slovak lands stay in the Reich.',
+    options: [
+      { label: 'Proclaim the Slovak State', sub: 'Slovakia becomes our subject', fx: (a) => a.release('SLO', 'GER', { puppet: true, ideology: 'fascism', leader: 'Jozef Tiso', divisions: 4 }) },
+      { label: 'Keep the Slovak lands', sub: 'No new state', fx: () => {} },
+    ],
+  },
+  {
+    id: 'croatia_ndh', date: [1941, 4, 10], until: [1944, 12], title: 'The Independent State of Croatia', icon: 'flag',
+    who: (a) => (a.canRelease('CRO', 'GER') ? 'GER' : 'ITA'), involves: () => ['GER', 'ITA', 'CRO', 'YUG'],
+    check: (a) => !a.alive('CRO') && (a.canRelease('CRO', 'GER') || a.canRelease('CRO', 'ITA')),
+    text: () => 'Yugoslavia has fallen apart. In Zagreb the Ustase proclaim an independent Croatian state, and Ante Pavelic returns from exile in Italy to lead it.',
+    options: [
+      { label: 'Recognise Croatia', sub: 'Croatia becomes our subject under Pavelic', fx: (a) => { const by = a.canRelease('CRO', 'GER') ? 'GER' : 'ITA'; a.release('CRO', by, { puppet: true, ideology: 'fascism', leader: 'Ante Pavelic', divisions: 5 }); } },
+      { label: 'Keep the Croatian lands', sub: 'No new state', fx: () => {} },
+    ],
+  },
+  {
     id: 'marco_polo', date: [1937, 7, 7], until: [1939, 12], title: 'The Marco Polo Bridge Incident', icon: 'battle',
     who: () => 'JAP', involves: () => ['JAP', 'CHI', 'MAN'],
     check: (a) => a.alive('JAP') && a.alive('CHI') && !a.atWar('JAP', 'CHI') && a.ideology('JAP') !== 'democratic',

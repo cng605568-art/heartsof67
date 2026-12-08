@@ -7,6 +7,8 @@
 //   tech (starting technology level 0-3), major, capital [lon, lat, name], subject (overlord tag)
 // Ideologies: 'democratic', 'communism', 'fascism', 'neutrality'.
 
+import { RELEASABLES, RELEASE_FLAGS } from './releasables.js';
+
 const W_ = '#ffffff';
 
 // Historical flags that differ from today's (vector specs painted by flags.js).
@@ -36,6 +38,7 @@ export const FLAGS_1936 = {
   CAN: { t: 'solid', c: ['#c8102e'], o: [['union'], ['shield', '#f2f2f2', 0.75, 0.5, 0.13, '#c8102e']] },
   RAJ: { t: 'solid', c: ['#c8102e'], o: [['union'], ['star', '#f2c500', 0.75, 0.5, 0.13]] },
   AUS: { t: 'h', c: ['#ed2939', W_, '#ed2939'] },
+  ...RELEASE_FLAGS,
 };
 
 // tag, name, iso, color, ideology, popularity, leader, government, people, civ, mil, dock, slots, tech, major, capital
@@ -137,6 +140,19 @@ export const COUNTRIES = [
   C('PAR', 'Paraguay', 'py', [180, 100, 110], 'neutrality', { d: 20, c: 4, f: 10, n: 66 }, 'Eusebio Ayala', 'Republic', 1, 1, 0, 0, 1, 0, [-57.63, -25.28, 'Asuncion']),
   C('BRA', 'Brazil', 'br', [96, 170, 96], 'neutrality', { d: 24, c: 6, f: 12, n: 58 }, 'Getulio Vargas', 'Vargas Era republic', 41, 5, 1, 1, 2, 1, [-43.2, -22.9, 'Rio de Janeiro']),
 ];
+
+// The countries that are not independent in 1936 (data/releasables.js): dormant until released.
+// Each gets a colour of its own spread around the colour wheel.
+const hsl = (h, sa, l) => {
+  const k = (n) => (n + h / 30) % 12, a = sa * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+};
+RELEASABLES.forEach((r, i) => {
+  const color = hsl((i * 137.508) % 360, 0.38 + (i % 3) * 0.07, 0.5 + (i % 4) * 0.03);
+  COUNTRIES.push(C(r.tag, r.name, RELEASE_FLAGS[r.tag] ? null : r.cores[0].toLowerCase(), color, r.ideology, r.pop, r.leader, r.gov,
+    0, 0, 0, 0, r.extra.slots || 1, 0, r.capital, { short: r.short, dormant: true, cores: r.cores, releasable: true }));
+});
 
 export const COUNTRY_BY_TAG = Object.fromEntries(COUNTRIES.map((c) => [c.tag, c]));
 // The seven great powers shown first on the country select screen, as in the original game.

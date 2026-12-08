@@ -202,6 +202,15 @@
     #focusview { position: fixed; inset: 0; z-index: 40; background: radial-gradient(ellipse at 50% 30%, #1d2630, #0b1015 75%); display: flex; flex-direction: column; }
     #focusview .ph { padding-top: calc(10px + var(--sat)); padding-left: calc(14px + var(--sal)); padding-right: calc(10px + var(--sar)); background: rgba(10,13,17,0.85); }
     #ftree { flex: 1; position: relative; overflow: hidden; touch-action: none; }
+    #fbranches { display: flex; gap: 6px; overflow-x: auto; padding: 6px calc(10px + var(--sar)) 7px calc(14px + var(--sal)); background: rgba(10,13,17,0.7); border-bottom: 1px solid var(--line); scrollbar-width: none; touch-action: pan-x; }
+    #fbranches::-webkit-scrollbar { display: none; }
+    #fbranches.hidden { display: none; }
+    #fbranches button { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line2); background: rgba(255,255,255,0.03); font-size: 11.5px; color: var(--muted); }
+    #fbranches button:active { background: var(--gold-soft); color: var(--gold2); }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 7px; border: 1px solid var(--line2); background: rgba(255,255,255,0.03); font-size: 11.5px; }
+    .chip:active { background: var(--gold-soft); }
+    .chip img, .chip canvas { width: 21px; height: 14px; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 1px rgba(0,0,0,0.5); }
     #ftree .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
     #ftree svg.links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
     .fnode { position: absolute; width: 112px; height: 74px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding-top: 4px; text-align: center; }
@@ -287,6 +296,7 @@
 
   <div id="focusview" class="hidden">
     <div class="ph"><div style="flex:1"><h2 id="f-title">National Focus</h2><div id="fcur"></div></div><button class="iconbtn" id="f-close" aria-label="Close"></button></div>
+    <div id="fbranches" class="hidden"></div>
     <div id="ftree"><svg class="links" id="f-links"></svg><div class="stage" id="f-stage"></div></div>
     <div id="fdetail" class="hidden"><div class="ph"><h2 id="fd-title"></h2><button class="iconbtn" id="fd-close" aria-label="Close"></button></div><div class="pb scroll" id="fd-body"></div></div>
   </div>

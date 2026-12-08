@@ -54,6 +54,9 @@ export function apply1939(g) {
       else take('GER', [s]);
     }
   }
+  // March 1939: the Slovak State, a German subject under Tiso.
+  if (alive('GER') && N('SLO') && !alive('SLO')) W.releaseFrom(N('GER'), N('SLO'), { puppet: true, ideology: 'fascism', leader: 'Jozef Tiso', quiet: true, divisions: 4 });
+  if (alive('SLO')) { N('SLO').gov = 'Slovak State'; N('SLO').flags.add('slovak_state'); }
   if (alive('LIT')) take('GER', statesOf('LIT').filter((s) => s.name === 'Memel'));
   if (alive('ITA') && alive('ETH')) g.annex(N('ITA'), N('ETH'), 'annex');
   if (alive('ITA') && alive('ALB')) g.annex(N('ITA'), N('ALB'), 'annex');
