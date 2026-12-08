@@ -141,10 +141,10 @@ offers two modes:
     Romania, Yugoslavia, Greece, Bulgaria, Turkey, Finland, Sweden, the Netherlands, Belgium,
     Portugal, Canada, Australia, South Africa, India, Mexico, Brazil and Argentina) have
     hand-written trees of 55 to 57 focuses, each with its own economy, science and armed forces
-    branches and three alternative governments. Every other nation has its own focus tree with
-    historical and alternative paths, exclusive choices, demands for territory, claims, factions and
-    war goals. Smaller nations add their own economy branch and shared army, air, navy and
-    government programmes.
+    branches and three alternative governments. The other fifty countries of 1936, from Tannu
+    Tuva to Uruguay, have hand-written trees of their own (33 to 43 focuses) with their economy,
+    science, armed forces and at least one alternative government. Countries released during the
+    game start from a short tree and the shared army, air, navy and government programmes.
   - **Industry**: civilian and military factories and dockyards, building slots, infrastructure,
     forts, air and naval bases, refineries; construction queues; production lines with efficiency;
     resources and weekly trade.

@@ -6,6 +6,7 @@
 
 import { GRID_W, GRID_H, GRID_N, WATER, cellOf } from '../../map.js';
 import { EQUIPMENT, VERSION } from '../data/equipment.js';
+import { dateOf } from './game.js';
 
 // Straits and canals too narrow for the map grid: the sea zones on either side are joined, as
 // the straits and canals of the real map are (Gibraltar, the Danish and Turkish straits, the
@@ -505,6 +506,8 @@ export class Navy {
       for (const d of spare) { if (M.order(d, port, { friendlyOnly: true })) { d.manual = true; d.goal = port; } }
       return;
     }
+    const restrained = n.ideology === 'democratic' && dateOf(g.hours).y < 1942;
+    const homeIsoOf = (id) => { const e = g.nations[id]; const t = e.capital >= 0 ? g.scen.tileOf[e.capital] : -1; return t >= 0 ? g.states[g.tiles[t].state].iso : null; };
     const groups = new Map();
     for (const d of idle) { if (!groups.has(d.tile)) groups.set(d.tile, []); groups.get(d.tile).push(d); }
     let best = null, bs = -Infinity;
@@ -523,6 +526,8 @@ export class Navy {
           const d = dist[T.zones[0]];
           if (d > 10) continue;
           if (T.capital >= 0) continue;
+          // Democracies make no landings on an enemy's homeland before 1942.
+          if (restrained && g.states[T.state].cores.includes(eid) && g.states[T.state].iso === homeIsoOf(eid)) continue;
           const def = M.defencePower(T.id, n.id);
           const sup = this.supremacy(n.id, T.zones[0]);
           if (sup.ours < 40 || sup.theirs > sup.ours * 0.8) continue;

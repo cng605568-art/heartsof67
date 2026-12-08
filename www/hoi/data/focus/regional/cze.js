@@ -24,7 +24,7 @@ export default {
   focuses: [
     // ---- Politics (kept from the first tree) --------------------------------------------------
     F('cze_benes', 'President Beneš', 9, 0, 'parliament', { pp: 50 }, { ai: 9 }),
-    F('cze_entente', 'The Little Entente', 8, 1, 'handshake', { faction: { join: 'FRA' }, pp: 25 }, { req: ['cze_benes'], ai: 6 }),
+    F('cze_entente', 'The Little Entente', 8, 1, 'handshake', { pp: 50, stab: 0.03 }, { req: ['cze_benes'], ai: 6, desc: 'Prague, Belgrade and Bucharest stand together against Hungarian revisionism; the treaty with France stays a promise on paper.' }),
     F('cze_sudeten', 'Negotiate with the Sudeten Germans', 10, 1, 'people', { stab: 0.05, pop: { democratic: 3 } }, { req: ['cze_benes'], ai: 6 }),
     F('cze_border', 'Border Fortifications', 9, 2, 'fort', { build: { fort: 5 }, spirit: 'cze_resist' }, { any: ['cze_entente', 'cze_sudeten'], ai: 7 }),
     F('cze_soviet', 'Soviet Mutual Assistance', 8, 3, 'shield', { pp: 25, ws: 0.05 }, { req: ['cze_border'], ai: 4 }),
@@ -75,7 +75,7 @@ export default {
     // ---- The republic of Masaryk --------------------------------------------------------------
     F('cze_masaryk', 'The Legacy of Masaryk', 11, 0, 'parliament', { stab: 0.05, pp: 25 }, { ai: 6 }),
     F('cze_german_democrats', 'Talks with the German Democrats', 11, 1, 'people', { stab: 0.03 }, { req: ['cze_masaryk'], ai: 5 }),
-    F('cze_paris_treaty', 'Hold Paris to Its Treaty', 11, 2, 'handshake', { faction: { join: 'FRA' } }, { req: ['cze_german_democrats'], ai: 4 }),
+    F('cze_paris_treaty', 'Hold Paris to Its Treaty', 11, 2, 'handshake', { pp: 50, ws: 0.05 }, { req: ['cze_german_democrats'], ai: 4 }),
     F('cze_bunker_crews', 'Crews for the Bunkers', 11, 3, 'recruit', { manpower: 30, build: { fort: 1 } }, { req: ['cze_paris_treaty'], ai: 4 }),
     F('cze_subcarpathia', 'Develop Subcarpathia', 3, 1, 'road', { infra: 2, civ: 1 }, { req: ['cze_skoda'] }),
     F('cze_glass', 'Bohemian Glass and Crystal', 3, 2, 'trade', { pp: 40, civ: 1 }, { req: ['cze_subcarpathia'] }),

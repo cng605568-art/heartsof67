@@ -72,8 +72,12 @@ export class Wars {
     const ft = g.factionOf?.(t);
     if (ft) for (const id of ft.members) callDef.push(g.nations[id]);
     // A guarantee is honoured once: a country already fighting for its life does not drag its
-    // guarantors into every new war.
-    if (!t.enemies.size) for (const gu of this.guarantorsOf(t)) callDef.push(gu);
+    // guarantors into every new war. A guarantor already at war with one great power does not
+    // take on a second one for a guarantee (Britain and France let Bessarabia go in 1940).
+    if (!t.enemies.size) for (const gu of this.guarantorsOf(t)) {
+      if (n.major && [...gu.enemies].some((e) => g.nations[e]?.major && e !== n.id)) continue;
+      callDef.push(gu);
+    }
     // Attackers: our subjects, and our faction if we lead it.
     const callAtt = [];
     for (const s of g.nations) if (s.alive && s.subjectOf === n.id) callAtt.push(s);

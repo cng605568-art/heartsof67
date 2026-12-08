@@ -61,10 +61,10 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 
 - `hoi/data/regions.js`: historical states cut out of the modern map (Sudetenland, Memel, Danzig
   and the Corridor, Bessarabia, Northern Transylvania, Hatay...) so demands and treaties move them.
-- `hoi/data/focus/`: `major/` holds the seven great powers' hand-written trees and `regional/`
-  the 25 regional powers' (one file each); the rest are by region (`asia.js`, `europe.js`,
-  `world.js`), plus `small.js` (economy branches of small nations and the shared programmes) and
-  `lib.js` (helpers for common branches with per-country names).
+- `hoi/data/focus/`: one hand-written tree per country of 1936, in `major/` (the seven great
+  powers), `regional/` (25 regional powers) and `minor/` (the other 50). `more.js` gives each
+  country released during the game a starter tree from `starter.js` plus the shared programmes
+  of `small.js` until its own tree is written; `lib.js` holds `F()`.
 
 ## Progress
 
@@ -90,6 +90,12 @@ files are used. Historical facts (borders, leaders, events) follow real history.
    the West Wall (new `fortify` effect) and its road to war no longer stops when Czechoslovakia
    falls early; only great powers and large armies make AI landings; a historical AI with nothing
    left to do never takes a focus that changes its road.
-4. [ ] Unique trees for the other 50 countries of 1936 (about 40 each); old templates removed.
+4. [x] Unique trees for the other 50 countries of 1936 (33 to 43 focuses each in
+   `data/focus/minor/`, each with its own economy, science and armed forces and one or two
+   alternative governments); the old regional files, branch builders and small-economy templates
+   are gone. History fixes: until 1942 the democracies hold the line in front of an enemy's
+   homeland and make no landings there (the war of 1939 and 1940 is fought as it was); a guarantor
+   at war with one great power does not take on a second; Czechoslovakia, the Baltic Entente and
+   the Nordic states sign pacts instead of joining the Allies before the war.
 5. [ ] Unique trees for the new countries of Europe, the Middle East and Asia.
 6. [ ] Unique trees for the new countries of Africa, the Americas and Oceania; final checks.

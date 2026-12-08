@@ -7,6 +7,7 @@
 import { BATTALIONS, SUPPORT, START_TEMPLATES, EXTRA_TEMPLATES, START_ARMY, START_POS, TERRAIN, URBAN, BASE_WIDTH, WIDTH_PER_DIRECTION, GENERALS, ARMY_NAMES, MAX_LINE, MAX_SUPPORT } from '../data/military.js';
 import { EQUIPMENT, VERSION } from '../data/equipment.js';
 import { GRID_W, unproject } from '../../map.js';
+import { dateOf } from './game.js';
 
 const STRAITS = ['RU-US', 'EE-FI', 'CA-PM', 'DK-SE', 'FR-GB', 'JP-RU', 'FR-GG', 'FR-JE', 'CY-TR', 'DZ-ES', 'IT-MT', 'JP-KR', 'AE-IR', 'IR-OM', 'CN-TW',
   'DJ-YE', 'SO-YE', 'MY-PH', 'PR-VG', 'BL-KN', 'GP-KN', 'DM-GP', 'DM-MQ', 'LC-MQ', 'BQ-VE', 'PG-SB', 'AU-PG', 'AS-WS', 'EG-SA', 'ES-MA', 'IE-GB', 'GB-IE'];
@@ -1082,6 +1083,7 @@ export class Military {
       const aggressive = n.ideology === 'fascism' || n.ideology === 'communism' || n.major;
       a.mode = theirs < perTile * (aggressive ? 1.6 : 1.2) * tiles.length / Math.max(1, seen.size) || a.plan > 0.25 && aggressive ? 'attack' : 'hold';
       if (theirs === 0) a.mode = 'attack';
+      if (a.mode === 'attack' && this.restrained(n, pick, seen)) a.mode = 'hold';
     } else {
       // Peace: watch the border with whoever we hold war goals on, or who holds one on us.
       let threat = -1, tw = 0;
@@ -1090,6 +1092,25 @@ export class Military {
       if (threat >= 0) this.peaceBorder(n, a, threat);
       else if (a.front) { a.front = null; a.mode = 'hold'; }
     }
+  }
+  // Until 1942 the democracies fight a defensive war, as in the winter of 1939: they hold the line
+  // in front of an enemy's homeland and attack only to win back their own or their allies' land,
+  // or where the enemy holds land that is not its own (colonies, occupied countries).
+  restrained(n, enemy, enemyTiles) {
+    const g = this.g;
+    if (n.ideology !== 'democratic' || dateOf(g.hours).y >= 1942) return false;
+    // The enemy's homeland: its core states in the territory of its capital (not its colonies).
+    const e = g.nations[enemy];
+    const capT = e.capital >= 0 ? g.scen.tileOf[e.capital] : -1;
+    const homeIso = capT >= 0 ? g.states[g.tiles[capT].state].iso : null;
+    let home = 0, ours = 0, total = 0;
+    for (const t of enemyTiles) {
+      const st = g.states[g.tiles[t].state];
+      total++;
+      if (st.cores.includes(enemy) && st.iso === homeIso) home++;
+      if (st.cores.some((c) => c === n.id || this.allied(n.id, c))) ours++;
+    }
+    return ours === 0 && home * 2 > total;
   }
   // At war the capital and the main ports keep a garrison against landings.
   aiGarrison(n) {
