@@ -62,9 +62,11 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 - `hoi/data/regions.js`: historical states cut out of the modern map (Sudetenland, Memel, Danzig
   and the Corridor, Bessarabia, Northern Transylvania, Hatay...) so demands and treaties move them.
 - `hoi/data/focus/`: one hand-written tree per country of 1936, in `major/` (the seven great
-  powers), `regional/` (25 regional powers) and `minor/` (the other 50). `more.js` gives each
-  country released during the game a starter tree from `starter.js` plus the shared programmes
-  of `small.js` until its own tree is written; `lib.js` holds `F()`.
+  powers), `regional/` (25 regional powers) and `minor/` (the other 50), and one per country
+  released during the game in `released/` (50 so far: Europe, the Caucasus, Central Asia, the
+  Middle East and East and South Asia). `more.js` gives the remaining releasable countries a
+  starter tree from `starter.js` plus the shared programmes of `small.js` until their own tree is
+  written; `lib.js` holds `F()`.
 
 ## Progress
 
@@ -97,5 +99,10 @@ files are used. Historical facts (borders, leaders, events) follow real history.
    homeland and make no landings there (the war of 1939 and 1940 is fought as it was); a guarantor
    at war with one great power does not take on a second; Czechoslovakia, the Baltic Entente and
    the Nordic states sign pacts instead of joining the Allies before the war.
-5. [ ] Unique trees for the new countries of Europe, the Middle East and Asia.
+5. [x] Unique trees for the new countries of Europe, the Caucasus, Central Asia, the Middle East
+   and East and South Asia: 50 trees in `data/focus/released/`, 34 to 38 focuses for the 15 large
+   ones (Ukraine, Belarus, Kazakhstan, Uzbekistan, Korea, Vietnam, Indonesia, Pakistan, Egypt,
+   Syria, Croatia, Slovakia, Serbia, Bengal, Burma) and 25 to 29 for the 35 small ones, from
+   Moldova and Georgia to Brunei and Timor. Each has its founding and independence branch, its own
+   economy, science and armed forces, and two alternative governments.
 6. [ ] Unique trees for the new countries of Africa, the Americas and Oceania; final checks.
