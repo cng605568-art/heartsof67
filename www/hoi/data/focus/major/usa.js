@@ -58,11 +58,11 @@ export default {
     F('usa_destroyers_bases', 'Destroyers for Bases', 13, 4, 'handshake', { build: { naval: 2 }, pp: 50 }, { req: ['usa_canal_defence', 'usa_cashcarry'], avail: { year: 1940 }, ai: 5 }),
     F('usa_alaska_highway', 'The Alaska Highway', 13, 5, 'road', { infra: 2, build: { rail: 1, air: 2 } }, { req: ['usa_destroyers_bases'], avail: { year: 1942 } }),
     // ---- Alternative: America First -----------------------------------------------------------
-    F('usa_america_first', 'America First', 15, 1, 'shield', { spirit: 'usa_fortress_america', rmSpirit: 'usa_isolation' }, { req: ['usa_neutral'], xor: ['usa_cashcarry'], ai: 0.05, desc: 'Not one American boy for the wars of Europe.' }),
-    F('usa_hemisphere_fortress', 'Fortress of the Hemisphere', 15, 2, 'fort', { build: { cfort: 4, fort: 3 } }, { req: ['usa_america_first'], ai: 0.05 }),
-    F('usa_trade_all', 'Trade with Every Belligerent', 14, 3, 'trade', { law: { trade: 'exportfocus' }, civ: 3 }, { req: ['usa_hemisphere_fortress'], ai: 0.05 }),
-    F('usa_two_ocean_wall', 'A Wall of Ships on Both Oceans', 16, 3, 'battleship', { dock: 4, spirit: 'usa_twoocean' }, { req: ['usa_hemisphere_fortress'], ai: 0.05 }),
-    F('usa_monroe_doctrine', 'The Doctrine Enforced', 15, 4, 'war', { wargoal: ['MEX'], claim: { tag: 'ENG', iso: ['BS', 'JM', 'BZ', 'GY'] } }, { req: ['usa_trade_all', 'usa_two_ocean_wall'], avail: { year: 1940 }, ai: 0.01 }),
+    F('usa_america_first', 'America First', 15, 2, 'shield', { spirit: 'usa_fortress_america', rmSpirit: 'usa_isolation' }, { req: ['usa_neutral'], xor: ['usa_cashcarry'], ai: 0.05, desc: 'Not one American boy for the wars of Europe.' }),
+    F('usa_hemisphere_fortress', 'Fortress of the Hemisphere', 15, 3, 'fort', { build: { cfort: 4, fort: 3 } }, { req: ['usa_america_first'], ai: 0.05 }),
+    F('usa_trade_all', 'Trade with Every Belligerent', 14, 4, 'trade', { law: { trade: 'exportfocus' }, civ: 3 }, { req: ['usa_hemisphere_fortress'], ai: 0.05 }),
+    F('usa_two_ocean_wall', 'A Wall of Ships on Both Oceans', 16, 4, 'battleship', { dock: 4, spirit: 'usa_twoocean' }, { req: ['usa_hemisphere_fortress'], ai: 0.05 }),
+    F('usa_monroe_doctrine', 'The Doctrine Enforced', 15, 5, 'war', { wargoal: ['MEX'], claim: { tag: 'ENG', iso: ['BS', 'JM', 'BZ', 'GY'] } }, { req: ['usa_trade_all', 'usa_two_ocean_wall'], avail: { year: 1940 }, ai: 0.01 }),
     // ---- Alternative: the Silver Legion -------------------------------------------------------
     F('usa_business_plot', 'The Business Plot', 18, 0, 'conspiracy', { pop: { fascism: 10 }, spirit: 'usa_plotters' }, { xor: ['usa_newdeal'], ai: 0.01, desc: 'Financiers and veterans’ leaders whisper of a march on Washington.' }),
     F('usa_silver_shirts', 'The Silver Legion Marches', 18, 1, 'people', { pop: { fascism: 15 }, stab: -0.1 }, { req: ['usa_business_plot'], days: 105, ai: 0.01 }),

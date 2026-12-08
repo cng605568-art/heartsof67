@@ -136,8 +136,12 @@ offers two modes:
   - **National focus**: the seven great powers have hand-written trees of 100 to 118 focuses each,
     with the historical road, the alternatives (a Kaiser restored, Trotsky recalled, a king who
     will not abdicate, a French monarchy, America First, the King removing the Duce, a party
-    cabinet in Tokyo, communist risings) and branches that free colonies. Every nation has its own
-    focus tree with
+    cabinet in Tokyo, communist risings) and branches that free colonies. Twenty-five regional
+    powers (China and the Communists, Manchukuo, both Spains, Poland, Czechoslovakia, Hungary,
+    Romania, Yugoslavia, Greece, Bulgaria, Turkey, Finland, Sweden, the Netherlands, Belgium,
+    Portugal, Canada, Australia, South Africa, India, Mexico, Brazil and Argentina) have
+    hand-written trees of 55 to 57 focuses, each with its own economy, science and armed forces
+    branches and three alternative governments. Every other nation has its own focus tree with
     historical and alternative paths, exclusive choices, demands for territory, claims, factions and
     war goals. Smaller nations add their own economy branch and shared army, air, navy and
     government programmes.

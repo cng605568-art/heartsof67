@@ -1,5 +1,5 @@
 // hoi/data/focus/world.js
-// National focus trees of the Middle East, Africa, the Dominions and the Americas.
+// National focus trees of the smaller countries of the Middle East, Africa, Oceania and the Americas.
 
 import { F, industry, army, navy, air } from './lib.js';
 
@@ -16,7 +16,7 @@ const PER = tree('PER', {
   F('per_kashf', 'Unveiling and Education Reform', 8, 1, 'book', { research: 1, stab: -0.03 }, { req: ['per_shah'], ai: 5 }),
   F('per_oil', 'Renegotiate the Oil Concession', 6, 2, 'oil', { res: { oil: 8 }, pp: 50 }, { req: ['per_rail'], ai: 7 }),
   F('per_germany', 'German Engineers and Trade', 8, 2, 'handshake', { civ: 2, pop: { fascism: 5 } }, { req: ['per_kashf'], xor: ['per_britain'], ai: 3 }),
-  F('per_britain', 'Accommodate London', 6, 3, 'handshake', { faction: { join: 'ENG' }, pp: 25 }, { req: ['per_oil'], xor: ['per_germany'], avail: { tension: 0.5 }, ai: 4 }),
+  F('per_britain', 'Accommodate London', 6, 3, 'handshake', { faction: { join: 'ENG' }, pp: 25 }, { req: ['per_oil'], xor: ['per_germany'], avail: { tension: 0.5, year: 1941 }, ai: 4 }),
   F('per_saadabad', 'The Saadabad Pact', 7, 3, 'shield', { stab: 0.05, build: { fort: 2 } }, { any: ['per_oil', 'per_germany'], ai: 5 }),
   F('per_shatt', 'The Shatt al-Arab', 8, 3, 'flag', { claim: { tag: 'IRQ', states: ['Basra'] } }, { req: ['per_germany'], ai: 2 }),
   ...industry('per', 0, 0, { root: 'Iranian Industrial Plan', civ1: 'Tehran Factories', mil1: 'Tehran Arsenal', infra: 'Highways of the Plateau', civ2: 'Isfahan Textile Mills', mil2: 'Imperial Arms Works', research: 'University of Tehran', res: 'Abadan Refinery' }, { scale: 0.7, res: { oil: 6 } }),
@@ -33,7 +33,7 @@ const IRQ = tree('IRQ', {
   F('irq_pipeline', 'The Kirkuk-Haifa Pipeline', 6, 2, 'oil', { spirit: 'irq_oil', res: { oil: 6 } }, { any: ['irq_sidqi', 'irq_treaty'], ai: 7 }),
   F('irq_rashid', 'The Golden Square', 5, 3, 'flag', { ideology: 'fascism', pop: { fascism: 15 }, ws: 0.1 }, { req: ['irq_sidqi'], avail: { year: 1940 }, ai: 2 }),
   F('irq_axis', 'Seek German Aid', 5, 4, 'handshake', { faction: { join: 'GER' } }, { req: ['irq_rashid'], ai: 2 }),
-  F('irq_allies', 'Stand with Britain', 7, 3, 'shield', { faction: { join: 'ENG' } }, { req: ['irq_treaty', 'irq_pipeline'], avail: { tension: 0.5 }, ai: 5 }),
+  F('irq_allies', 'Stand with Britain', 7, 3, 'shield', { faction: { join: 'ENG' } }, { req: ['irq_treaty', 'irq_pipeline'], avail: { tension: 0.5, year: 1943 }, ai: 5 }),
   F('irq_kuwait', 'Claim Kuwait', 6, 4, 'flag', { claim: { tag: 'ENG', iso: ['KW'] } }, { any: ['irq_rashid', 'irq_allies'], ai: 2 }),
   ...industry('irq', 0, 0, { root: 'Development Board', civ1: 'Baghdad Workshops', mil1: 'Army Ordnance Depot', infra: 'Tigris River Transport', civ2: 'Date and Grain Exports', mil2: 'Small Arms Workshops', research: 'Al-Ma’mun College', res: 'Basra Oil' }, { scale: 0.5, res: { oil: 4 } }),
 ]);
@@ -70,7 +70,7 @@ const OMN = tree('OMN', {
   F('omn_debt', 'Pay Off the Debt', 2, 1, 'money', { pp: 50, stab: 0.03 }, { req: ['omn_said'], ai: 6 }),
   F('omn_imamate', 'The Interior Imamate', 4, 1, 'army', { xp: { army: 10 }, manpower: 5 }, { req: ['omn_said'], ai: 5 }),
   F('omn_dhofar', 'Dhofar', 3, 2, 'globe', { infra: 1, res: { oil: 1 } }, { any: ['omn_debt', 'omn_imamate'], ai: 4 }),
-  F('omn_britain', 'The British Connection', 3, 3, 'handshake', { faction: { join: 'ENG' } }, { req: ['omn_dhofar'], avail: { tension: 0.6 }, ai: 3 }),
+  F('omn_britain', 'The British Connection', 3, 3, 'handshake', { faction: { join: 'ENG' } }, { req: ['omn_dhofar'], avail: { tension: 0.6, year: 1943 }, ai: 3 }),
 ]);
 
 // ---------------------------------------------------------------- Africa
@@ -99,52 +99,7 @@ const LIB = tree('LIB', {
   F('lib_robertsfield', 'Roberts Field', 3, 3, 'airforce', { build: { air: 2 } }, { any: ['lib_frontier', 'lib_usa'], ai: 4 }),
 ]);
 
-const SAF = tree('SAF', {
-  saf_fusion: { name: 'Fusion Government', mod: { stab: 0.05, pp: 0.05 } },
-  saf_gold: { name: 'Witwatersrand Gold', mod: { pp: 0.1, civOut: 0.05 } },
-}, [
-  F('saf_fusion', 'The Fusion Government', 7, 0, 'parliament', { spirit: 'saf_fusion' }, { ai: 9 }),
-  F('saf_smuts', 'Smuts Takes the Lead', 6, 1, 'handshake', { faction: { join: 'ENG' }, ws: 0.1 }, { req: ['saf_fusion'], xor: ['saf_hertzog'], avail: { tension: 0.4 }, ai: 7 }),
-  F('saf_hertzog', 'Hertzog’s Neutrality', 8, 1, 'shield', { stab: 0.05, pop: { neutrality: 8 } }, { req: ['saf_fusion'], xor: ['saf_smuts'], ai: 3 }),
-  F('saf_ossewa', 'The Ossewabrandwag', 8, 2, 'flag', { pop: { fascism: 12 }, ideology: 'fascism' }, { req: ['saf_hertzog'], ai: 0.5 }),
-  F('saf_union', 'Union Defence Force', 6, 2, 'army', { xp: { army: 15 }, manpower: 40 }, { req: ['saf_smuts'], ai: 6 }),
-  F('saf_north', 'Up North!', 6, 3, 'war', { xp: { army: 15 }, equip: { mot: 300 } }, { req: ['saf_union'], ai: 5 }),
-  F('saf_swa', 'Annex South West Africa', 7, 3, 'globe', { core: { tag: 'SAF', iso: ['NA'] }, pp: 25 }, { any: ['saf_union', 'saf_ossewa'], ai: 4 }),
-  F('saf_gold', 'Gold Standard Abandoned', 9, 1, 'money', { spirit: 'saf_gold' }, { req: ['saf_fusion'], ai: 6 }),
-  ...industry('saf', 0, 0, { root: 'Union Industrial Plan', civ1: 'Johannesburg Industry', mil1: 'Pretoria Mint and Arsenal', infra: 'South African Railways', civ2: 'Durban Harbour', mil2: 'Armoured Car Works', research: 'University of the Witwatersrand', res: 'ISCOR Steel at Pretoria' }, { scale: 0.7, res: { steel: 4, chromium: 4 } }),
-  ...air('saf', 11, 3, { root: 'South African Air Force', fighter: 'Fighter Squadrons', bomber: 'Maritime Bomber Wing' }),
-]);
-
 // ---------------------------------------------------------------- Dominions
-
-const CAN = tree('CAN', {
-  can_mobilisation: { name: 'Limited Liability', mod: { ws: -0.05, civOut: 0.05 } },
-  can_bcatp: { name: 'Commonwealth Air Training Plan', mod: { airXp: 0.1, training: -0.15 } },
-}, [
-  F('can_king', 'Mackenzie King', 7, 0, 'parliament', { pp: 50, spirit: 'can_mobilisation' }, { ai: 9 }),
-  F('can_ottawa', 'Ottawa Agreements', 6, 1, 'trade', { civ: 2 }, { req: ['can_king'], ai: 7 }),
-  F('can_quebec', 'No Conscription for Overseas', 8, 1, 'people', { stab: 0.1 }, { req: ['can_king'], ai: 6 }),
-  F('can_war', 'Declare War at Britain’s Side', 6, 2, 'warsupport', { faction: { join: 'ENG' }, ws: 0.15, rmSpirit: 'can_mobilisation' }, { req: ['can_ottawa'], avail: { tension: 0.4 }, ai: 7 }),
-  F('can_bcatp', 'Air Training Plan', 7, 3, 'airforce', { spirit: 'can_bcatp', build: { air: 3 } }, { req: ['can_war'], ai: 6 }),
-  F('can_atlantic', 'Battle of the Atlantic', 5, 3, 'convoy', { equip: { convoy: 40 }, dock: 2 }, { req: ['can_war'], ai: 6 }),
-  F('can_ogdensburg', 'Ogdensburg Agreement', 8, 2, 'handshake', { pp: 50, build: { cfort: 2 } }, { req: ['can_quebec'], ai: 5 }),
-  F('can_conscription', 'The Conscription Plebiscite', 8, 3, 'recruit', { law: { conscription: 'limited' }, stab: -0.05 }, { req: ['can_ogdensburg'], avail: { war: true }, ai: 4 }),
-  ...industry('can', 0, 0, { root: 'Department of Munitions and Supply', civ1: 'Ontario Manufacturing', mil1: 'Montreal Locomotive Works', infra: 'Trans-Canada Highway', civ2: 'Prairie Industry', mil2: 'Canadian Car and Foundry', research: 'National Research Council', res: 'Sudbury Nickel' }, { scale: 1, res: { aluminium: 6, steel: 4 } }),
-  ...navy('can', 11, 0, { root: 'Royal Canadian Navy', surface: 'Corvette Programme', sub: 'Anti-Submarine Escort Groups', base: 'Halifax Naval Base' }),
-]);
-
-const AST = tree('AST', {
-  ast_singapore: { name: 'Singapore Strategy', mod: { navalResearch: 0.05, ws: 0.05 } },
-}, [
-  F('ast_lyons', 'The Lyons Government', 7, 0, 'parliament', { pp: 50 }, { ai: 9 }),
-  F('ast_singapore', 'Trust in Singapore', 6, 1, 'anchor', { spirit: 'ast_singapore' }, { req: ['ast_lyons'], xor: ['ast_america'], ai: 6 }),
-  F('ast_america', 'Look to America', 8, 1, 'handshake', { pp: 50, ws: 0.05 }, { req: ['ast_lyons'], xor: ['ast_singapore'], avail: { year: 1941 }, ai: 4 }),
-  F('ast_aif', 'Second Australian Imperial Force', 6, 2, 'army', { faction: { join: 'ENG' }, xp: { army: 15 } }, { any: ['ast_singapore', 'ast_america'], avail: { tension: 0.4 }, ai: 7 }),
-  F('ast_brisbane', 'The Brisbane Line', 8, 2, 'fort', { build: { fort: 3, cfort: 2 } }, { any: ['ast_singapore', 'ast_america'], ai: 5 }),
-  F('ast_kokoda', 'Defend New Guinea', 7, 3, 'mountain', { tech: 'inf_special', xp: { army: 15 } }, { req: ['ast_aif', 'ast_brisbane'], ai: 5 }),
-  ...industry('ast', 0, 0, { root: 'Australian Industrial Plan', civ1: 'Sydney Manufacturing', mil1: 'Lithgow Small Arms', infra: 'Standardise the Rail Gauges', civ2: 'BHP Newcastle', mil2: 'Commonwealth Aircraft Corporation', research: 'Council for Scientific Research', res: 'Pilbara and Broken Hill' }, { scale: 0.8, res: { steel: 6, aluminium: 2 } }),
-  ...navy('ast', 11, 0, { root: 'Royal Australian Navy', surface: 'Modern Cruisers', sub: 'Anti-Submarine Sloops', base: 'Cockatoo Island Dockyard' }),
-]);
 
 const NZL = tree('NZL', {
   nzl_welfare: { name: 'Social Security Act', mod: { stab: 0.1 } },
@@ -159,23 +114,6 @@ const NZL = tree('NZL', {
 ]);
 
 // ---------------------------------------------------------------- North and Central America
-
-const MEX = tree('MEX', {
-  mex_cardenas: { name: 'Cardenismo', mod: { stab: 0.05, pp: 0.1, drift: { communism: 0.02 } } },
-  mex_pemex: { name: 'Pemex', mod: { resources: 0.15 } },
-}, [
-  F('mex_cardenas', 'Cárdenas and the Revolution', 7, 0, 'people', { spirit: 'mex_cardenas' }, { ai: 9 }),
-  F('mex_land', 'Land Reform and Ejidos', 6, 1, 'people', { stab: 0.05, manpower: 50 }, { req: ['mex_cardenas'], ai: 7 }),
-  F('mex_unions', 'The Workers’ Confederation', 8, 1, 'factory', { civ: 1, pop: { communism: 5 } }, { req: ['mex_cardenas'], ai: 6 }),
-  F('mex_oil', 'Oil Expropriation', 7, 2, 'oil', { spirit: 'mex_pemex', res: { oil: 8 }, stab: 0.05 }, { any: ['mex_land', 'mex_unions'], avail: { year: 1938 }, ai: 8, desc: 'Foreign oil companies are nationalised on 18 March 1938.' }),
-  F('mex_cedillo', 'Crush the Cedillo Revolt', 5, 2, 'shield', { stab: 0.05, xp: { army: 10 } }, { req: ['mex_land'], ai: 6 }),
-  F('mex_camacho', 'National Unity', 6, 3, 'handshake', { stab: 0.05, pop: { democratic: 8 } }, { req: ['mex_oil'], xor: ['mex_left'], ai: 6 }),
-  F('mex_left', 'Deepen the Revolution', 8, 3, 'star', { ideology: 'communism', pop: { communism: 15 } }, { req: ['mex_oil'], xor: ['mex_camacho'], ai: 1 }),
-  F('mex_allies', 'Squadron 201', 6, 4, 'airforce', { faction: { join: 'USA' }, xp: { air: 15 } }, { req: ['mex_camacho'], avail: { tension: 0.6 }, ai: 4 }),
-  F('mex_central', 'Central American Ambitions', 8, 4, 'flag', { claim: [{ tag: 'GUA' }, { tag: 'ENG', iso: ['BZ'] }] }, { req: ['mex_left'], ai: 1 }),
-  ...industry('mex', 0, 0, { root: 'Six-Year Plan', civ1: 'Monterrey Industry', mil1: 'National Arms Factory', infra: 'Pan-American Highway', civ2: 'Mexico City Expansion', mil2: 'Army Ordnance Works', research: 'National Polytechnic Institute', res: 'Mines of Sonora' }, { scale: 0.8, res: { steel: 3, aluminium: 2 } }),
-  ...army('mex', 0, 6, { root: 'The Revolutionary Army Reformed', doctrine: 'Lessons of the Revolution', equip: 'Mondragón Rifles', special: 'Sierra Infantry', motor: 'Motorised Cavalry', fort: 'Northern Border Works' }),
-]);
 
 function central(tag, unique) { return tree(tag, unique.spirits || {}, unique.focuses); }
 
@@ -325,23 +263,6 @@ const CHL = tree('CHL', {
   ...navy('chl', 9, 0, { root: 'Armada de Chile', surface: 'Modernise Almirante Latorre', sub: 'Submarine Flotilla', base: 'Talcahuano Naval Base' }),
 ]);
 
-const ARG = tree('ARG', {
-  arg_infamous: { name: 'The Infamous Decade', mod: { stab: -0.05, pp: 0.1 } },
-  arg_goungroup: { name: 'United Officers Group', mod: { ws: 0.1, org: 0.05 } },
-}, [
-  F('arg_justo', 'The Concordancia', 7, 0, 'parliament', { pp: 50, spirit: 'arg_infamous' }, { ai: 9 }),
-  F('arg_beef', 'The Roca-Runciman Treaty', 6, 1, 'trade', { civ: 1, pp: 25 }, { req: ['arg_justo'], ai: 7 }),
-  F('arg_gou', 'The Revolution of 1943', 8, 1, 'coup', { spirit: 'arg_goungroup', rmSpirit: 'arg_infamous', ideology: 'neutrality' }, { req: ['arg_justo'], avail: { year: 1943 }, ai: 5 }),
-  F('arg_neutral', 'Argentine Neutrality', 6, 2, 'shield', { stab: 0.05, pop: { neutrality: 5 } }, { req: ['arg_beef'], ai: 6 }),
-  F('arg_peron', 'Colonel Perón', 8, 2, 'people', { pp: 75, manpower: 60, pop: { fascism: 6 } }, { req: ['arg_gou'], ai: 5 }),
-  F('arg_falklands', 'Las Malvinas', 7, 3, 'flag', { claim: { tag: 'ENG', iso: ['FK'] } }, { any: ['arg_neutral', 'arg_peron'], ai: 2 }),
-  F('arg_south', 'Hegemony of the South', 8, 3, 'globe', { claim: [{ tag: 'URG' }, { tag: 'PAR' }] }, { req: ['arg_peron'], ai: 1 }),
-  F('arg_allies', 'Declare on the Axis', 6, 3, 'handshake', { faction: { join: 'USA' } }, { req: ['arg_neutral'], avail: { year: 1945 }, ai: 2 }),
-  ...industry('arg', 0, 0, { root: 'Argentine Industrial Plan', civ1: 'Buenos Aires Industry', mil1: 'Military Factories Directorate', infra: 'Pampas Railways', civ2: 'Rosario Expansion', mil2: 'Military Aircraft Factory', research: 'University of Buenos Aires', res: 'YPF Oil of Comodoro Rivadavia' }, { scale: 0.9, res: { oil: 4 } }),
-  ...army('arg', 0, 6, { root: 'The Argentine Army', doctrine: 'German Staff Methods', equip: 'Rosario Mausers', special: 'Andean Mountain Troops', motor: 'Nahuel Tank Project', fort: 'Andean Border Posts' }),
-  ...navy('arg', 11, 0, { root: 'Argentine Navy', surface: 'Cruiser La Argentina', sub: 'Tarantini Submarines', base: 'Puerto Belgrano' }),
-]);
-
 const URG = tree('URG', {
   urg_switzerland: { name: 'Switzerland of the Americas', mod: { stab: 0.1, civOut: 0.03 } },
 }, [
@@ -363,25 +284,4 @@ const PAR = tree('PAR', {
   F('par_river', 'River Gunboats', 3, 3, 'navy', { dock: 1 }, { any: ['par_estigarribia', 'par_chaco'], ai: 3 }),
 ]);
 
-const BRA = tree('BRA', {
-  bra_estado: { name: 'Estado Novo', mod: { stab: 0.1, pp: 0.15, drift: { neutrality: 0.02 } } },
-  bra_volta: { name: 'Volta Redonda', mod: { construct: 0.05, milOut: 0.05 } },
-  bra_feb: { name: 'Brazilian Expeditionary Force', mod: { attack: 0.05, armyXp: 0.05 } },
-}, [
-  F('bra_vargas', 'Getúlio Vargas', 7, 0, 'crown', { pp: 50 }, { ai: 9 }),
-  F('bra_estado', 'The Estado Novo', 6, 1, 'parliament', { spirit: 'bra_estado', ideology: 'neutrality' }, { req: ['bra_vargas'], xor: ['bra_integralist'], avail: { year: 1937 }, ai: 7 }),
-  F('bra_integralist', 'The Integralist Rising', 8, 1, 'flag', { ideology: 'fascism', pop: { fascism: 20 } }, { req: ['bra_vargas'], xor: ['bra_estado'], ai: 0.5 }),
-  F('bra_labour', 'Consolidation of Labour Laws', 5, 2, 'people', { stab: 0.05, civ: 1 }, { req: ['bra_estado'], ai: 6 }),
-  F('bra_pendulum', 'The Pendulum Policy', 7, 2, 'trade', { pp: 50, civ: 1 }, { any: ['bra_estado', 'bra_integralist'], ai: 6 }),
-  F('bra_volta', 'Volta Redonda Steel', 6, 3, 'steel', { spirit: 'bra_volta', res: { steel: 6 }, mil: 1 }, { req: ['bra_labour', 'bra_pendulum'], ai: 6, desc: 'American loans build Latin America’s first great steel mill.' }),
-  F('bra_allies', 'Break with the Axis', 5, 4, 'handshake', { faction: { join: 'USA' } }, { req: ['bra_volta'], avail: { tension: 0.6 }, ai: 5 }),
-  F('bra_feb', 'The Snake Will Smoke', 5, 5, 'army', { spirit: 'bra_feb', xp: { army: 25 } }, { req: ['bra_allies'], avail: { war: true }, ai: 5 }),
-  F('bra_axis', 'Approach Berlin', 8, 3, 'handshake', { faction: { join: 'GER' } }, { req: ['bra_pendulum', 'bra_integralist'], ai: 0.5 }),
-  F('bra_platine', 'Hegemony over the Plate', 8, 4, 'globe', { claim: [{ tag: 'URG' }, { tag: 'PAR' }] }, { req: ['bra_axis'], ai: 0.5 }),
-  F('bra_rubber', 'The Rubber Soldiers', 7, 4, 'rubber', { res: { rubber: 10 } }, { req: ['bra_volta'], ai: 5 }),
-  ...industry('bra', 0, 0, { root: 'National Economic Plan', civ1: 'São Paulo Industry', mil1: 'Army Arsenals', infra: 'Northeastern Roads', civ2: 'Rio Industrial Zone', mil2: 'Itajubá Arms Factory', research: 'University of São Paulo', res: 'Itabira Iron Ore' }, { scale: 1, res: { steel: 6, aluminium: 2 } }),
-  ...army('bra', 0, 6, { root: 'The Brazilian Army', doctrine: 'French Mission Doctrine', equip: 'Mosquefal Rifles', special: 'Jungle Battalions', motor: 'Motorised Regiments', fort: 'Southern Frontier Works' }),
-  ...navy('bra', 11, 0, { root: 'Brazilian Navy', surface: 'Minas Geraes Refit', sub: 'Italian-built Submarines', base: 'Rio de Janeiro Arsenal' }),
-]);
-
-export const WORLD_TREES = { PER, IRQ, SAU, YEM, OMN, ETH, LIB, SAF, CAN, AST, NZL, MEX, GUA, HON, ELS, NIC, COS, PAN, CUB, HAI, DOM, COL, VEN, ECU, PRU, BOL, CHL, ARG, URG, PAR, BRA };
+export const WORLD_TREES = { PER, IRQ, SAU, YEM, OMN, ETH, LIB, NZL, GUA, HON, ELS, NIC, COS, PAN, CUB, HAI, DOM, COL, VEN, ECU, PRU, BOL, CHL, URG, PAR };

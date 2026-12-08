@@ -483,6 +483,9 @@ export class Navy {
   aiInvade(n) {
     const g = this.g, M = this.mil;
     if (this.invasions.some((i) => i.n === n.id) || !n.fleets.length || n.divCount < 8) return;
+    // Landings across the sea are for the great powers and the few large armies; a small ally's
+    // brigade on an enemy beach only dies there.
+    if (!n.major && n.divCount < 30) return;
     const myPorts = this.ports(n).filter((p) => M.ctrl(p) === n.id);
     if (!myPorts.length) return;
     // Divisions at rest in a port.

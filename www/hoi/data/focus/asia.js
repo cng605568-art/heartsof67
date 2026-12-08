@@ -1,88 +1,8 @@
 // hoi/data/focus/asia.js
-// National focus trees of China, its warlords and neighbours, and the rest of Asia in 1936.
+// National focus trees of the Chinese warlords, Mengkukuo and the smaller Asian countries of 1936.
 
 import { F, industry, army, navy, air } from './lib.js';
 
-const WARLORDS = ['SHX', 'YUN', 'GXC', 'XSM', 'SIK'];
-
-const CHI = {
-  tag: 'CHI',
-  spirits: {
-    chi_newlife: { name: 'New Life Movement', mod: { stab: 0.05, pp: 0.1 } },
-    chi_german: { name: 'German Military Mission', mod: { org: 0.05, landDoctrine: 0.1, training: -0.1 } },
-    chi_front: { name: 'Second United Front', mod: { ws: 0.15, manpower: 0.01 } },
-    chi_resist: { name: 'War of Resistance', mod: { defense: 0.15, ws: 0.1 } },
-    chi_interior: { name: 'Industry in the Interior', mod: { construct: 0.05, defense: 0.05 } },
-    chi_tigers: { name: 'American Volunteer Group', mod: { airSuperiority: 0.1, airXp: 0.1 } },
-  },
-  focuses: [
-    F('chi_newlife', 'The New Life Movement', 8, 0, 'people', { spirit: 'chi_newlife' }, { ai: 9 }),
-    F('chi_xian', "The Xi'an Incident", 7, 1, 'conspiracy', { pp: 50, ws: 0.05 }, { req: ['chi_newlife'], ai: 8, desc: 'Zhang Xueliang detains the Generalissimo and demands a common front against Japan.' }),
-    F('chi_front', 'Second United Front', 6, 2, 'handshake', { spirit: 'chi_front', faction: 'Chinese United Front', invite: ['PRC', ...WARLORDS] }, { req: ['chi_xian'], xor: ['chi_bandits'], ai: 8 }),
-    F('chi_bandits', 'Extermination Campaign', 8, 2, 'war', { wargoal: 'PRC', xp: { army: 15 } }, { req: ['chi_xian'], xor: ['chi_front'], ai: 1 }),
-    F('chi_unify', 'Reunify the Provinces', 7, 3, 'flag', { demand: { tag: 'SHX', what: 'annex', chance: 0.35 }, rmSpirit: 'chi_warlords' }, { any: ['chi_front', 'chi_bandits'], ai: 6 }),
-    F('chi_south', 'Bring in the Southwest', 7, 4, 'demand', { demand: { tag: 'GXC', what: 'annex', chance: 0.35 } }, { req: ['chi_unify'], ai: 5 }),
-    F('chi_yunnan', 'Bring in Yunnan', 8, 5, 'demand', { demand: { tag: 'YUN', what: 'annex', chance: 0.35 } }, { req: ['chi_south'], ai: 5 }),
-    F('chi_northwest', 'Pacify the Northwest', 6, 5, 'war', { wargoal: ['XSM', 'SIK'] }, { req: ['chi_south'], ai: 3 }),
-    F('chi_resist', 'War of Resistance', 5, 3, 'shield', { spirit: 'chi_resist', manpower: 400 }, { req: ['chi_front'], avail: { atWarWith: 'JAP' }, ai: 7 }),
-    F('chi_burma', 'The Burma Road', 4, 4, 'road', { infra: 3, pp: 25 }, { req: ['chi_resist'], ai: 5 }),
-    F('chi_tigers', 'The Flying Tigers', 4, 5, 'fighter', { spirit: 'chi_tigers', equip: { ftr: 60 } }, { req: ['chi_burma'], ai: 5 }),
-    F('chi_allies', 'Join the Allies', 5, 6, 'flag', { faction: { join: 'ENG' } }, { req: ['chi_tigers'], avail: { atWarWith: 'JAP' }, ai: 5 }),
-    F('chi_manchuria', 'Recover Manchuria', 7, 6, 'war', { wargoal: ['MAN', 'MEN'] }, { req: ['chi_yunnan'], ai: 4 }),
-    F('chi_tibet', 'Five Races Under One Union', 9, 6, 'globe', { claim: { tag: 'TIB' }, wargoal: 'TIB' }, { req: ['chi_yunnan'], ai: 2 }),
-    F('chi_fabi', 'The Fabi Currency Reform', 10, 1, 'money', { rmSpirit: 'chi_inflation', pp: 25 }, { req: ['chi_newlife'], ai: 6 }),
-    F('chi_interior', 'Move Industry to Chongqing', 10, 2, 'construction', { spirit: 'chi_interior', civ: 2 }, { req: ['chi_fabi'], ai: 5 }),
-    ...industry('chi', 0, 0, { root: 'The Nanjing Decade', civ1: 'Shanghai Industry', mil1: 'Hanyang Arsenal', infra: 'The Canton-Hankow Railway', civ2: 'Wuhan Industrial Base', mil2: 'Arsenals of Sichuan', research: 'Academia Sinica', res: 'Tungsten of Jiangxi' }, { scale: 1, res: { tungsten: 8 } }),
-    ...army('chi', 0, 6, { root: 'The National Revolutionary Army', doctrine: 'Trade Space for Time', equip: 'Chiang Kai-shek Rifles', special: 'Whampoa Officer Corps', motor: 'Motorised Brigades', fort: 'The Hindenburg Line of China' }),
-    F('chi_german', 'German Military Advisers', 3, 7, 'doctrine', { spirit: 'chi_german' }, { req: ['chi_army'], ai: 6 }),
-    ...air('chi', 12, 0, { root: 'The Chinese Air Force', fighter: 'Foreign Fighter Purchases', bomber: 'Bomber Squadrons' }),
-  ],
-};
-
-const PRC = {
-  tag: 'PRC',
-  spirits: {
-    prc_rectify: { name: 'Rectification Movement', mod: { stab: 0.1, pp: 0.15 } },
-    prc_landreform: { name: 'Rent Reduction', mod: { manpower: 0.02, stab: 0.05 } },
-    prc_mobile: { name: 'Mobile Guerrilla Warfare', mod: { attack: 0.05, defense: 0.1, org: 0.1 } },
-  },
-  focuses: [
-    F('prc_yanan', "The Yan'an Base Area", 6, 0, 'flag', { pp: 50, infra: 1 }, { ai: 9, desc: 'The Long March is over; the Red Army rebuilds in the loess hills of northern Shaanxi.' }),
-    F('prc_front', 'Second United Front', 5, 1, 'handshake', { faction: { join: 'CHI' }, ws: 0.1 }, { req: ['prc_yanan'], xor: ['prc_alone'], ai: 7 }),
-    F('prc_alone', 'Continue the Civil War', 7, 1, 'war', { wargoal: 'CHI' }, { req: ['prc_yanan'], xor: ['prc_front'], ai: 1 }),
-    F('prc_rectify', 'Rectification Movement', 6, 2, 'book', { spirit: 'prc_rectify' }, { any: ['prc_front', 'prc_alone'], ai: 7 }),
-    F('prc_land', 'Rent and Interest Reduction', 5, 3, 'people', { spirit: 'prc_landreform', pop: { communism: 5 } }, { req: ['prc_rectify'], ai: 6 }),
-    F('prc_hundred', 'Hundred Regiments Offensive', 7, 3, 'war', { xp: { army: 25 }, wargoal: 'JAP' }, { req: ['prc_rectify'], avail: { year: 1940 }, ai: 5 }),
-    F('prc_soviet', 'Seek Soviet Aid', 4, 4, 'handshake', { equip: { inf: 2000, art: 40 }, pp: 25 }, { req: ['prc_land'], ai: 5 }),
-    F('prc_liberate', 'Liberate the North China Plain', 6, 4, 'flag', { claim: { tag: 'CHI', states: ['Hebei', 'Shandong', 'Henan', 'Shanxi', 'Shaanxi'] } }, { req: ['prc_land', 'prc_hundred'], ai: 4 }),
-    F('prc_newchina', 'A New China', 6, 5, 'star', { wargoal: 'CHI', ws: 0.1, pp: 100 }, { req: ['prc_liberate'], avail: { year: 1942 }, ai: 3 }),
-    ...industry('prc', 0, 0, { root: 'Border Region Economy', civ1: 'Spinning Cooperatives', mil1: 'Cave Arsenals', infra: 'Mountain Roads', civ2: 'Production Campaign', mil2: 'Captured Arms Workshops', research: 'Resistance University', res: 'Salt and Coal of Shaanbei' }, { scale: 0.6, res: { steel: 2 } }),
-    ...army('prc', 9, 0, { root: 'The Eighth Route Army', doctrine: 'On Protracted War', equip: 'Captured Rifles', special: 'Mountain Guerrillas', motor: 'Cavalry Detachments', fort: 'Tunnel Warfare' }),
-    F('prc_mobile', 'Mobile Warfare', 10, 3, 'doctrine', { spirit: 'prc_mobile' }, { req: ['prc_doctrine'], ai: 5 }),
-  ],
-};
-
-const MAN = {
-  tag: 'MAN',
-  spirits: {
-    man_concordia: { name: 'Concordia Association', mod: { stab: 0.05, pp: 0.1 } },
-    man_plan: { name: 'Manchukuo Five-Year Plan', mod: { construct: 0.1, resources: 0.1 } },
-    man_free: { name: 'Throne of the Qing', mod: { stab: 0.1, ws: 0.05 } },
-  },
-  focuses: [
-    F('man_concordia', 'The Concordia Association', 6, 0, 'people', { spirit: 'man_concordia' }, { ai: 9 }),
-    F('man_plan', 'The Five-Year Industrial Plan', 5, 1, 'industry', { spirit: 'man_plan', civ: 2 }, { req: ['man_concordia'], ai: 8 }),
-    F('man_loyal', 'Loyal to Tokyo', 5, 2, 'handshake', { faction: { join: 'JAP' }, pp: 50 }, { req: ['man_concordia'], xor: ['man_free'], ai: 8 }),
-    F('man_free', 'Restore the Qing Throne', 7, 2, 'crown', { spirit: 'man_free', ideology: 'neutrality', pop: { neutrality: 20 } }, { req: ['man_concordia'], xor: ['man_loyal'], ai: 0.2 }),
-    F('man_anshan', 'Showa Steel Works', 4, 2, 'steel', { mil: 2, res: { steel: 6 } }, { req: ['man_plan'], ai: 6 }),
-    F('man_harbin', 'Harbin Industry', 4, 3, 'factory', { civ: 2, infra: 2 }, { req: ['man_anshan'], ai: 5 }),
-    F('man_imperial', 'Manchukuo Imperial Army', 6, 3, 'army', { xp: { army: 15 }, equip: { inf: 1500 } }, { any: ['man_loyal', 'man_free'], ai: 6 }),
-    F('man_mongolia', 'Border Dispute with Mongolia', 6, 4, 'war', { wargoal: 'MON' }, { req: ['man_imperial'], avail: { year: 1938 }, ai: 4 }),
-    F('man_north_china', 'Claim the Northern Provinces', 8, 3, 'flag', { claim: { tag: 'CHI', states: ['Hebei'] }, wargoal: 'CHI' }, { req: ['man_free'], ai: 0.2 }),
-    F('man_railways', 'South Manchuria Railway', 3, 4, 'rail', { infra: 3, build: { rail: 2 } }, { req: ['man_harbin'], ai: 5 }),
-    ...army('man', 0, 6, { root: 'Kwantung Army Guidance', doctrine: 'Japanese Field Manuals', equip: 'Mukden Arsenal', special: 'Khingan Cavalry', motor: 'Armoured Trains', fort: 'Amur River Fortifications' }),
-  ],
-};
 
 const MEN = {
   tag: 'MEN',
@@ -215,7 +135,7 @@ const SIA = {
     F('sia_rice', 'Rice Export Board', 9, 2, 'money', { civ: 1, pp: 25 }, { req: ['sia_pridi'], ai: 4 }),
     ...industry('sia', 0, 0, { root: 'Siamese Development Plan', civ1: 'Bangkok Mills', mil1: 'Royal Arsenal', infra: 'Southern Railway', civ2: 'Teak and Tin Exports', mil2: 'Army Ordnance Department', research: 'Chulalongkorn University', res: 'Tin of the South' }, { scale: 0.6, res: { tungsten: 3 } }),
     ...army('sia', 0, 6, { root: 'The Royal Thai Army', doctrine: 'Japanese Training Methods', equip: 'Type 66 Rifles', special: 'Jungle Infantry', motor: 'Tank Regiment', fort: 'Mekong Defences' }),
-    F('sia_navy', 'Royal Thai Navy', 3, 6, 'navy', { spirit: 'sia_navy', dock: 1 }, { req: ['sia_army'], ai: 3 }),
+    F('sia_navy', 'Royal Thai Navy', 3, 7, 'navy', { spirit: 'sia_navy', dock: 1 }, { req: ['sia_army'], ai: 3 }),
   ],
 };
 
@@ -231,27 +151,6 @@ const PHI = {
     F('phi_independence', 'Path to Independence', 6, 3, 'flag', { pp: 75, stab: 0.05 }, { req: ['phi_reserve', 'phi_mindanao'], avail: { year: 1940 }, ai: 5 }),
     F('phi_allies', 'Stand with America', 6, 4, 'handshake', { faction: { join: 'USA' } }, { req: ['phi_independence'], avail: { tension: 0.5 }, ai: 5 }),
     ...industry('phi', 0, 0, { root: 'National Economic Council', civ1: 'Manila Industries', mil1: 'Commonwealth Arsenal', infra: 'Island Roads', civ2: 'Sugar and Hemp', mil2: 'Small Arms Workshops', research: 'University of the Philippines', res: 'Chromite of Zambales' }, { scale: 0.5, res: { chromium: 4 } }),
-  ],
-};
-
-const RAJ = {
-  tag: 'RAJ',
-  spirits: {
-    raj_congress: { name: 'Congress Ministries', mod: { stab: 0.05, pp: 0.1 } },
-    raj_army: { name: 'Indian Army Expansion', mod: { manpower: 0.005, training: -0.1 } },
-    raj_free: { name: 'Free India', mod: { stab: 0.1, ws: 0.1, pp: 0.2 } },
-  },
-  focuses: [
-    F('raj_act', 'Government of India Act', 7, 0, 'parliament', { pp: 50 }, { ai: 9, desc: 'Provincial elections under the 1935 Act bring Indian ministries to power.' }),
-    F('raj_congress', 'Congress Ministries', 6, 1, 'people', { spirit: 'raj_congress', rmSpirit: 'colonial_economy' }, { req: ['raj_act'], ai: 8 }),
-    F('raj_princes', 'Federation of the Princes', 8, 1, 'crown', { pp: 50, stab: 0.05 }, { req: ['raj_act'], ai: 4 }),
-    F('raj_army', 'Expand the Indian Army', 7, 2, 'army', { spirit: 'raj_army', manpower: 200 }, { any: ['raj_congress', 'raj_princes'], ai: 7 }),
-    F('raj_loyal', 'Loyal to the Crown', 6, 3, 'shield', { faction: { join: 'ENG' }, xp: { army: 10 } }, { req: ['raj_army'], xor: ['raj_quit'], ai: 6 }),
-    F('raj_quit', 'Quit India', 8, 3, 'flag', { spirit: 'raj_free', pop: { democratic: 10 } }, { req: ['raj_army'], xor: ['raj_loyal'], ai: 0.5 }),
-    F('raj_independence', 'Independence', 8, 4, 'star', { pp: 100, flag: 'raj_independent' }, { req: ['raj_quit'], ai: 0.5 }),
-    F('raj_dominion', 'Dominion Status', 6, 4, 'parliament', { stab: 0.1, pp: 50 }, { req: ['raj_loyal'], ai: 5 }),
-    ...industry('raj', 0, 0, { root: 'The Bombay Plan', civ1: 'Textiles of Bombay', mil1: 'Ordnance Factories', infra: 'Indian Railways', civ2: 'Calcutta Industry', mil2: 'Wartime Supply Department', research: 'Indian Institute of Science', res: 'Tata Steel at Jamshedpur' }, { scale: 1.2, res: { steel: 8, chromium: 2 } }),
-    ...navy('raj', 11, 0, { root: 'Royal Indian Navy', surface: 'Sloops and Frigates', sub: 'Coastal Patrol Craft', base: 'Bombay Dockyard' }),
   ],
 };
 
@@ -294,4 +193,4 @@ const AFG = {
   ],
 };
 
-export const ASIA_TREES = { CHI, PRC, MAN, MEN, SHX, YUN, GXC, XSM, SIK, TIB, MON, TAN, SIA, PHI, RAJ, NEP, BHU, AFG };
+export const ASIA_TREES = { MEN, SHX, YUN, GXC, XSM, SIK, TIB, MON, TAN, SIA, PHI, NEP, BHU, AFG };

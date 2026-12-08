@@ -55,7 +55,7 @@ export default {
     F('eng_overlord', 'The Second Front', 10, 10, 'battle', { spirit: 'eng_overlord', xp: { army: 25 } }, { req: ['eng_torch'], avail: { year: 1943, war: true }, ai: 4 }),
     F('eng_far_east', 'Return to the Far East', 12, 10, 'navy', { wargoal: 'JAP', xp: { navy: 15 } }, { req: ['eng_area_bombing'], avail: { year: 1943 }, ai: 3 }),
     F('eng_new_order', 'United Nations', 10, 11, 'globe', { pp: 100, stab: 0.05, tension: -0.05 }, { req: ['eng_overlord'], avail: { peace: true }, ai: 4 }),
-    F('eng_welfare', 'The Welfare State', 8, 11, 'people', { stab: 0.1, civ: 2, rmSpirit: 'eng_finest' }, { req: ['eng_new_order'], ai: 3 }),
+    F('eng_welfare', 'The Welfare State', 8, 12, 'people', { stab: 0.1, civ: 2, rmSpirit: 'eng_finest' }, { req: ['eng_new_order'], ai: 3 }),
     // ---- The Empire and the road to the Commonwealth -----------------------------------------
     F('eng_statute', 'The Statute of Westminster', 6, 5, 'parliament', { pp: 75, stab: 0.03 }, { req: ['eng_ireland'], ai: 4 }),
     F('eng_egypt_treaty', 'The Anglo-Egyptian Treaty', 5, 6, 'handshake', { release: { tag: 'EGY' } }, { req: ['eng_statute'], avail: { canRelease: 'EGY' }, ai: 3, desc: 'Egypt governs itself under the crown’s protection, with British troops on the canal.' }),
@@ -71,7 +71,7 @@ export default {
     F('eng_imperial_preference', 'Imperial Preference', 8, 4, 'trade', { law: { trade: 'exportfocus' }, civ: 1, res: { rubber: 3 } }, { req: ['eng_imperial'], ai: 4 }),
     F('eng_imperial_defence', 'Imperial Defence Committee', 8, 5, 'shield', { build: { naval: 1, cfort: 2 }, manpower: 40 }, { req: ['eng_imperial_preference'], ai: 4 }),
     F('eng_singapore', 'The Singapore Strategy', 8, 6, 'cfort', { build: { cfort: 3, naval: 2 } }, { req: ['eng_imperial_defence'], ai: 3 }),
-    F('eng_commonwealth', 'A Commonwealth of Nations', 6, 9, 'handshake', { pp: 100, stab: 0.05, invite: ['EGY', 'SRL', 'BRM', 'PAK', 'BAN', 'MAL', 'JOR'] }, { any: ['eng_partition', 'eng_malaya_union', 'eng_west_indies'], ai: 1 }),
+    F('eng_commonwealth', 'A Commonwealth of Nations', 6, 10, 'handshake', { pp: 100, stab: 0.05, invite: ['EGY', 'SRL', 'BRM', 'PAK', 'BAN', 'MAL', 'JOR'] }, { any: ['eng_partition', 'eng_malaya_union', 'eng_west_indies'], ai: 1 }),
     // ---- Alternative: the King's party ----------------------------------------------------------
     F('eng_kings_party', "The King's Party", 15, 0, 'crown', { pop: { neutrality: 10 }, spirit: 'eng_crown_crisis' }, { xor: ['eng_allies'], ai: 0.01, desc: 'The new king will not give up his throne, and a party gathers around him.' }),
     F('eng_edward_stays', 'The King Refuses to Abdicate', 15, 1, 'crown', { stab: -0.05, pp: 50, pop: { neutrality: 15 } }, { req: ['eng_kings_party'], ai: 0.01 }),
@@ -154,6 +154,6 @@ export default {
     F('eng_dowding', 'The Dowding System', 29, 3, 'radar', { tech: 'ad_oi1', build: { radar: 2 } }, { req: ['eng_eight_guns'] }),
     F('eng_pathfinders', 'Pathfinder Squadrons', 31, 3, 'bomber', { tech: 'ad_strat2', spirit: 'eng_pathfinders' }, { req: ['eng_four_engines'] }),
     F('eng_empire_training', 'Empire Air Training Scheme', 30, 2, 'book', { xp: { air: 25 } }, { req: ['eng_coastal_command'] }),
-    F('eng_tactical_air', 'A Tactical Air Force', 30, 3, 'divebomber', { tech: 'air_cas2', bonus: { cats: 'air_doctrine', pct: 1, uses: 1 } }, { req: ['eng_empire_training', 'eng_dowding'], avail: { year: 1942 } }),
+    F('eng_tactical_air', 'A Tactical Air Force', 30, 4, 'divebomber', { tech: 'air_cas2', bonus: { cats: 'air_doctrine', pct: 1, uses: 1 } }, { req: ['eng_empire_training', 'eng_dowding'], avail: { year: 1942 } }),
   ],
 };

@@ -4,7 +4,7 @@
 // diplomacy and war.
 
 import { TECHS } from '../data/tech.js';
-import { LAW_GROUPS, ADVISORS } from '../data/politics.js';
+import { LAW_GROUPS, ADVISORS, SPIRITS } from '../data/politics.js';
 import { EQUIPMENT, VERSION } from '../data/equipment.js';
 import { dateOf } from './game.js';
 
@@ -43,6 +43,14 @@ export class AI {
     this.production(n);
   }
 
+  // A focus that would turn the country onto another road: a new government, independence, an
+  // alliance, a claim or war goal, or a spirit that pulls opinion toward another ideology.
+  dramatic(tree, f) {
+    const fx = f.fx || {};
+    if (['ideology', 'independence', 'faction', 'invite', 'wargoal', 'release', 'puppet', 'annex', 'demand', 'claim', 'core', 'pop'].some((k) => fx[k])) return true;
+    return [].concat(fx.spirit || []).some((id) => (tree.spirits?.[id] || SPIRITS[id])?.mod?.drift);
+  }
+
   pickFocus(n, strict = true) {
     const F = this.g.focus;
     const tree = F.treeOf(n);
@@ -55,6 +63,9 @@ export class AI {
       // With "AI follows history" on, unlikely paths (weight below 0.5) stay closed; with it off,
       // each is open in about half the games, decided once per game and nation.
       if (ai < 0.5 && strict && rollOf(this.g.seed, n.tag, f.id) >= (hist ? 0 : 0.5)) continue;
+      // When only unlikely focuses are left, a historical AI still takes the harmless ones but never
+      // one that changes its road.
+      if (ai < 0.5 && !strict && hist && this.dramatic(tree, f)) continue;
       // Wait for a more historical alternative that only waits on its conditions.
       if (hist && f.xor && f.xor.some((x) => { const alt = tree.byId?.[x] || tree.focuses.find((q) => q.id === x); return alt && (alt.ai ?? 1) > ai && F.state(n, alt) === 'unavailable'; })) continue;
       // Historical paths carry weights; otherwise top-to-bottom, left-to-right. Free AI weighs
@@ -63,7 +74,8 @@ export class AI {
       if (w > bw) { bw = w; best = f; }
     }
     if (best) F.start(n, best.id);
-    // Nothing historical left: the AI takes what remains rather than idle.
+    // Nothing historical left: the AI takes what remains (only the harmless part of it when it
+    // follows history) rather than idle.
     else if (strict) this.pickFocus(n, false);
   }
 

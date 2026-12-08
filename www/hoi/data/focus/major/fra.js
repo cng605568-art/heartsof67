@@ -49,7 +49,7 @@ export default {
     F('fra_paris_rises', 'Paris Rises', 10, 9, 'flag', { stab: 0.1, ws: 0.1 }, { req: ['fra_resistance_net', 'fra_liberation_army'], ai: 4 }),
     F('fra_fourth_republic', 'The Fourth Republic', 10, 10, 'parliament', { stab: 0.1, rmSpirit: ['fra_maquis', 'fra_resolve'], civ: 2 }, { req: ['fra_paris_rises'], avail: { peace: true }, ai: 4 }),
     F('fra_rhine_watch', 'A Watch on the Rhine', 12, 9, 'war', { claim: { tag: 'GER', states: ['Saarland'] }, wargoal: 'GER' }, { req: ['fra_liberation_army'], ai: 3 }),
-    F('fra_european_coal', 'A Coal and Steel Community', 12, 10, 'steel', { res: { steel: 6 }, pp: 50 }, { req: ['fra_rhine_watch', 'fra_fourth_republic'], ai: 3 }),
+    F('fra_european_coal', 'A Coal and Steel Community', 12, 11, 'steel', { res: { steel: 6 }, pp: 50 }, { req: ['fra_rhine_watch', 'fra_fourth_republic'], ai: 3 }),
     // ---- The Empire and the French Union -----------------------------------------------------
     F('fra_syria_treaty', 'The Franco-Syrian Treaty', 6, 3, 'handshake', { release: { tag: 'SYR' } }, { req: ['fra_mandates'], avail: { canRelease: 'SYR' }, ai: 0.4, desc: 'The treaty of 1936 promises Syria independence in alliance with France.' }),
     F('fra_lebanon_treaty', 'The Franco-Lebanese Treaty', 7, 3, 'handshake', { release: { tag: 'LEB' } }, { req: ['fra_mandates'], avail: { canRelease: 'LEB' }, ai: 0.4 }),
@@ -115,7 +115,7 @@ export default {
     F('fra_seventy_five', 'The Seventy-Five Modernised', 22, 3, 'cannon', { bonus: { cats: 'artillery', pct: 1, uses: 2 } }, { req: ['fra_ardennes'] }),
     F('fra_motor_divisions', 'Motorised Infantry Divisions', 23, 3, 'truck', { bonus: { cats: 'support', pct: 1, uses: 2 }, equip: { mot: 500 } }, { req: ['fra_char'] }),
     F('fra_reserve_divisions', 'Divisions of the Reserve', 24, 3, 'recruit', { divisions: { n: 6 }, law: { conscription: 'extensive' } }, { req: ['fra_cavalry_tanks'], avail: { tension: 0.4 } }),
-    F('fra_alpine_hunters', 'The Alpine Hunters', 21, 3, 'mountain', { tech: 'inf_special' }, { req: ['fra_seventy_five'] }),
+    F('fra_alpine_hunters', 'The Alpine Hunters', 21, 4, 'mountain', { tech: 'inf_special' }, { req: ['fra_seventy_five'] }),
     F('fra_foreign_legion', 'The Foreign Legion', 22, 4, 'star', { xp: { army: 15 }, manpower: 40 }, { req: ['fra_seventy_five'] }),
     F('fra_levant_army', 'The Army of the Levant', 23, 4, 'battle', { divisions: { n: 3 }, xp: { army: 10 } }, { req: ['fra_motor_divisions'] }),
     F('fra_mobile_defence', 'A Mobile Reserve behind the Line', 23, 5, 'shield', { spirit: 'fra_mobile_reserve' }, { req: ['fra_levant_army', 'fra_foreign_legion', 'fra_reserve_divisions'] }),

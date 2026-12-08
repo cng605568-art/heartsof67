@@ -61,9 +61,10 @@ files are used. Historical facts (borders, leaders, events) follow real history.
 
 - `hoi/data/regions.js`: historical states cut out of the modern map (Sudetenland, Memel, Danzig
   and the Corridor, Bessarabia, Northern Transylvania, Hatay...) so demands and treaties move them.
-- `hoi/data/focus/`: `major/` holds the seven great powers' hand-written trees (one file each);
-  the rest are by region (`asia.js`, `europe.js`, `world.js`), plus `small.js` (economy branches of small nations and the shared
-  programmes) and `lib.js` (helpers for common branches with per-country names).
+- `hoi/data/focus/`: `major/` holds the seven great powers' hand-written trees and `regional/`
+  the 25 regional powers' (one file each); the rest are by region (`asia.js`, `europe.js`,
+  `world.js`), plus `small.js` (economy branches of small nations and the shared programmes) and
+  `lib.js` (helpers for common branches with per-country names).
 
 ## Progress
 
@@ -80,7 +81,15 @@ files are used. Historical facts (borders, leaders, events) follow real history.
    the "Historical AI / Free AI" rule, branch shortcuts on the focus screen, the tree checker.
 2. [x] Unique trees for the seven majors (100 to 118 focuses each in `data/focus/major/`, with
    alternative governments, decolonisation and liberation branches, starting spirits).
-3. [ ] Unique trees for 25 regional powers (about 60 each).
+3. [x] Unique trees for 25 regional powers (55 to 57 focuses each in `data/focus/regional/`:
+   politics, economy, science, army, navy and air branches, three alternative governments,
+   releases of colonies and peoples). The tree checker now also checks effects, conditions and
+   that every focus is drawn below its prerequisites. History fixes found while testing: the
+   Low Countries, Norway and Greece join the Allies only when attacked and Portugal stays neutral;
+   the Balkan Entente, Saadabad Pact and Nordic cooperation are pacts, not alliances; Germany builds
+   the West Wall (new `fortify` effect) and its road to war no longer stops when Czechoslovakia
+   falls early; only great powers and large armies make AI landings; a historical AI with nothing
+   left to do never takes a focus that changes its road.
 4. [ ] Unique trees for the other 50 countries of 1936 (about 40 each); old templates removed.
 5. [ ] Unique trees for the new countries of Europe, the Middle East and Asia.
 6. [ ] Unique trees for the new countries of Africa, the Americas and Oceania; final checks.

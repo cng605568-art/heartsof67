@@ -52,10 +52,10 @@ export default {
     // ---- The colonies and the puppets ---------------------------------------------------------
     F('jap_kwantung_state', 'The Kwantung Army and Manchukuo', 7, 3, 'flag', { pp: 50, invite: ['MAN'] }, { req: ['jap_anticomintern'], ai: 5 }),
     F('jap_mengjiang', 'A Mongol Federation', 7, 4, 'flag', { invite: ['MEN'], claim: { tag: 'CHI', iso: ['CN'], states: ['Suiyuan', 'Chahar'] } }, { req: ['jap_kwantung_state'], ai: 4 }),
-    F('jap_korea_govt', 'The Government-General of Korea', 6, 3, 'parliament', { core: { tag: 'JAP', iso: ['KR', 'KP'] }, manpower: 50 }, { req: ['jap_kwantung_state'], ai: 3 }),
-    F('jap_taiwan_govt', 'The Government-General of Taiwan', 6, 4, 'parliament', { core: { tag: 'JAP', iso: ['TW'] }, res: { rubber: 1 }, civ: 1 }, { req: ['jap_korea_govt'], ai: 3 }),
-    F('jap_korean_kingdom', 'A Korean Kingdom under Tokyo', 6, 5, 'crown', { release: { tag: 'KOR' } }, { req: ['jap_taiwan_govt'], avail: { canRelease: 'KOR', year: 1942 }, ai: 0.3 }),
-    F('jap_formosan_council', 'A Formosan Council', 6, 6, 'parliament', { release: { tag: 'TAI' } }, { req: ['jap_korean_kingdom'], avail: { canRelease: 'TAI' }, ai: 0.2 }),
+    F('jap_korea_govt', 'The Government-General of Korea', 6, 4, 'parliament', { core: { tag: 'JAP', iso: ['KR', 'KP'] }, manpower: 50 }, { req: ['jap_kwantung_state'], ai: 3 }),
+    F('jap_taiwan_govt', 'The Government-General of Taiwan', 6, 5, 'parliament', { core: { tag: 'JAP', iso: ['TW'] }, res: { rubber: 1 }, civ: 1 }, { req: ['jap_korea_govt'], ai: 3 }),
+    F('jap_korean_kingdom', 'A Korean Kingdom under Tokyo', 6, 6, 'crown', { release: { tag: 'KOR' } }, { req: ['jap_taiwan_govt'], avail: { canRelease: 'KOR', year: 1942 }, ai: 0.3 }),
+    F('jap_formosan_council', 'A Formosan Council', 6, 7, 'parliament', { release: { tag: 'TAI' } }, { req: ['jap_korean_kingdom'], avail: { canRelease: 'TAI' }, ai: 0.2 }),
     F('jap_nanking_regime', 'A Government in Nanking', 7, 5, 'flag', { pp: 50, stab: 0.03, wargoal: ['CHI'] }, { req: ['jap_mengjiang', 'jap_china'], ai: 4 }),
     F('jap_supung', 'The Supung Dam', 7, 6, 'bolt', { civ: 2, res: { aluminium: 3 } }, { req: ['jap_nanking_regime'] }),
     // ---- Alternative: party government restored ----------------------------------------------

@@ -147,6 +147,7 @@ export class Focus {
   }
 
   // ---- effects --------------------------------------------------------------------------------
+  fortifyTargets(n, f) { return this.g.states.filter((st) => st.owner === n.id && f.states.some((frag) => st.name.includes(frag))); }
   statesOf(spec) {
     const g = this.g;
     const t = g.byTag[spec.tag];
@@ -170,6 +171,8 @@ export class Focus {
     if (fx.dock) E.grant(n, 'dock', fx.dock);
     if (fx.infra) E.grant(n, 'infra', fx.infra);
     if (fx.build) for (const [k, v] of Object.entries(fx.build)) E.grant(n, k, v);
+    // A named line of forts: { states: [name fragments], level } raises land forts there.
+    if (fx.fortify) { for (const f of [].concat(fx.fortify)) for (const st of this.fortifyTargets(n, f)) st.b.fort = Math.max(st.b.fort || 0, f.level); E.recount(); }
     if (fx.slots) for (const s of g.states.filter((x) => x.owner === n.id && x.cores.includes(n.id)).sort((a, b) => b.pop - a.pop).slice(0, fx.slots)) s.slots++;
     if (fx.research) n.slots += fx.research;
     if (fx.bonus) for (const b of [].concat(fx.bonus)) g.research.addBonus(n, b.cats, b.pct, b.uses || 1, source);
@@ -192,7 +195,10 @@ export class Focus {
     if (fx.tension) g.tension = Math.max(0, Math.min(1, g.tension + fx.tension));
     if (fx.faction) g.emit('factionFx', { n, fx: fx.faction });
     if (fx.demand) g.emit('demand', { n, ...fx.demand });
-    if (fx.invite && fx.invite.length) g.emit('inviteFx', { n, tags: fx.invite });
+    // Invitations go to the faction this focus founds or joins; when that failed because we already
+    // belong to another faction, nobody is invited into it by mistake.
+    const named = typeof fx.faction === 'string' ? fx.faction : null;
+    if (fx.invite && fx.invite.length && (!named || g.factionOf(n)?.name === named)) g.emit('inviteFx', { n, tags: fx.invite });
     if (fx.puppet) g.emit('puppetFx', { n, tag: fx.puppet });
     if (fx.annex) g.emit('annexFx', { n, tag: fx.annex });
     if (fx.xp) for (const [k, v] of Object.entries(fx.xp)) n.xp[k] = (n.xp[k] || 0) + v;
@@ -224,6 +230,7 @@ export class Focus {
     if (fx.dock) out.push(`+${fx.dock} naval dockyard${fx.dock === 1 ? '' : 's'}`);
     if (fx.infra) out.push(`+${fx.infra} infrastructure`);
     if (fx.build) for (const [k, v] of Object.entries(fx.build)) out.push(`+${v} ${({ air: 'air base', naval: 'naval base', fort: 'land fort', cfort: 'coastal fort', aa: 'anti-air', radar: 'radar', refinery: 'synthetic refinery', rail: 'railway', rocket: 'rocket site', reactor: 'reactor' })[k] || k}`);
+    if (fx.fortify) for (const f of [].concat(fx.fortify)) { const list = this.fortifyTargets(n, f); out.push(`Land forts of level ${f.level} in ${list.length ? list.map((st) => st.name).join(', ') : f.states.join(', ')}`); }
     if (fx.slots) out.push(`+1 building slot in ${fx.slots} state${fx.slots === 1 ? '' : 's'}`);
     if (fx.research) out.push(`+${fx.research} research slot`);
     if (fx.bonus) for (const b of [].concat(fx.bonus)) out.push(`Research bonus: ${Math.round(b.pct * 100)}% for ${b.uses || 1} ${[].concat(b.cats).map((c) => TECH_CATS.find((x) => x.id === c)?.name || c).join('/')} tech${(b.uses || 1) > 1 ? 's' : ''}`);
